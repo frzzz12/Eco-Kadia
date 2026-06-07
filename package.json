@@ -1,0 +1,10 @@
+{
+  "name": "ecokadia-monorepo",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "devDependencies": {
+    "tailwindcss": "^3.4.19"
+  }
+}
