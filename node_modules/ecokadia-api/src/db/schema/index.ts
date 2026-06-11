@@ -11,3 +11,4 @@ export * from './reward';
 export * from './location';
 export * from './article';
 export * from './leaderboard';
+export * from './notification';

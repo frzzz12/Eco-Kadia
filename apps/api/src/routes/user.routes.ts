@@ -25,4 +25,13 @@ router.put('/me', requireAuth, async (req, res) => {
   }
 });
 
+router.get('/leaderboard', async (req, res) => {
+  try {
+    const leaderboard = await UserService.getLeaderboard();
+    res.json(leaderboard);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 export const userRouter = router;

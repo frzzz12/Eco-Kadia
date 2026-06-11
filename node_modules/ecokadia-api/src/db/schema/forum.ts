@@ -3,7 +3,7 @@ import { user } from "./auth";
 
 export const forumPosts = pgTable("forum_posts", {
   id: uuid("id").primaryKey().defaultRandom(),
-  userId: text("user_id").notNull().references(() => user.id),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: 'cascade' }),
   title: varchar("title", { length: 255 }).notNull(),
   content: text("content").notNull(),
   tag: varchar("tag", { length: 50 }).notNull(),
@@ -16,16 +16,16 @@ export const forumPosts = pgTable("forum_posts", {
 
 export const forumComments = pgTable("forum_comments", {
   id: uuid("id").primaryKey().defaultRandom(),
-  postId: uuid("post_id").notNull().references(() => forumPosts.id),
-  userId: text("user_id").notNull().references(() => user.id),
+  postId: uuid("post_id").notNull().references(() => forumPosts.id, { onDelete: 'cascade' }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: 'cascade' }),
   content: text("content").notNull(),
   createdAt: timestamp("created_at").defaultNow()
 });
 
 export const forumLikes = pgTable("forum_likes", {
   id: uuid("id").primaryKey().defaultRandom(),
-  postId: uuid("post_id").notNull().references(() => forumPosts.id),
-  userId: text("user_id").notNull().references(() => user.id),
+  postId: uuid("post_id").notNull().references(() => forumPosts.id, { onDelete: 'cascade' }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: 'cascade' }),
   createdAt: timestamp("created_at").defaultNow()
 }, (t) => [
   unique().on(t.postId, t.userId)

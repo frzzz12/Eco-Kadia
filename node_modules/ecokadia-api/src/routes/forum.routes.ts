@@ -4,9 +4,10 @@ import { requireAuth } from '../middleware/auth.js';
 
 const router = Router();
 
-router.get('/posts', async (req, res) => {
+router.get('/posts', requireAuth, async (req, res) => {
   try {
-    const posts = await ForumService.listPosts();
+    const userId = (req as any).user.id;
+    const posts = await ForumService.listPosts(userId);
     res.json(posts);
   } catch (err: any) {
     res.status(500).json({ error: err.message });

@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import api from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 
 const SUGGESTIONS = [
   { icon: 'calendar_month', text: 'Jadwal Jemput Sampah' },
@@ -39,6 +41,8 @@ const INITIAL_MESSAGES = [
 ];
 
 const ChatbotModal = ({ isOpen, onClose }) => {
+  const { user, profile } = useAuth();
+  const avatarUrl = profile?.avatarUrl || user?.image || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(user?.name || 'User')}&backgroundColor=c0aede,ffdfbf,d1d4f9`;
   const [messages, setMessages] = useState(INITIAL_MESSAGES);
   const [inputText, setInputText] = useState("");
   const [isTyping, setIsTyping] = useState(false);
@@ -88,19 +92,27 @@ const ChatbotModal = ({ isOpen, onClose }) => {
     if (fileInputRef.current) fileInputRef.current.value = "";
     setIsTyping(true);
 
-    // Simulate Bot Response
-    setTimeout(() => {
+    // Call Backend API
+    api.post('/chatbot/message', {
+      message: text.trim(),
+      attachment: selectedFile
+    })
+    .then(res => {
       setIsTyping(false);
-      const botResponse = selectedFile 
-        ? `Terima kasih! Saya telah menerima lampiran dokumen/gambar "${selectedFile.name}". Walaupun saya masih dalam versi demo dan belum bisa memproses isinya, saya siap membantu pertanyaan Anda yang lain!`
-        : `Terima kasih atas pertanyaan Anda! Sebagai asisten AI demo, saya mencatat pertanyaan Anda tentang: "${text}". Di versi penuh nanti, saya akan memberikan jawaban spesifik dari basis data EcoKadia.`;
-        
       setMessages(prev => [...prev, {
         id: Date.now() + 1,
         type: 'bot',
-        text: botResponse
+        text: res.data.reply
       }]);
-    }, 2000);
+    })
+    .catch(err => {
+      setIsTyping(false);
+      setMessages(prev => [...prev, {
+        id: Date.now() + 1,
+        type: 'bot',
+        text: "Maaf, sistem AI sedang mengalami gangguan jaringan. Silakan coba lagi nanti."
+      }]);
+    });
   };
 
   const handleKeyDown = (e) => {
@@ -181,7 +193,7 @@ const ChatbotModal = ({ isOpen, onClose }) => {
                       {msg.type === 'bot' ? (
                         <span className="material-symbols-outlined text-white text-[16px]" style={{ fontVariationSettings: "'FILL' 1" }}>robot_2</span>
                       ) : (
-                        <img alt="User" className="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCrO7NQ7Sh7v9kqPYVcSorGyTvkCRnyeHXIRRIm85r-8fGoFjE9Qbmruh7pnwvjfw3pZjAuoUTcwlGvq7UW4oo8EYb-ehUfZu9SDhzxTocTLsKKHwGkbuEwGcIKfeABKAQwh9bARsQk-hlTIfDYUoixKTtMfand9TsjOCLfGpjAmqqerP5UP4jP1uAx_EspxmjvNlTzzgf5Q7sm5xRHkT_gCCwC3dFJ4MkV8JKLN2wJPv_ev_nulhGH3VulCCngm3nV-6PiBk8FO_s" />
+                        <img alt="User" className="w-full h-full object-cover" src={avatarUrl} />
                       )}
                     </div>
 

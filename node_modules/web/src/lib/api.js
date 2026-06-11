@@ -3,9 +3,15 @@ import axios from 'axios';
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3001/api',
   withCredentials: true, // Important for cookies/sessions
-  headers: {
-    'Content-Type': 'application/json',
-  },
+});
+
+// Let axios set Content-Type automatically (important for multipart/form-data)
+// Only set JSON for non-FormData requests
+api.interceptors.request.use((config) => {
+  if (!(config.data instanceof FormData)) {
+    config.headers['Content-Type'] = 'application/json';
+  }
+  return config;
 });
 
 export default api;

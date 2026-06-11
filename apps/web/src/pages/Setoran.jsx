@@ -3,9 +3,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import DashboardLayout from '../components/DashboardLayout';
 import api from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 
 const Setoran = () => {
   const navigate = useNavigate();
+  const { refetchProfile } = useAuth();
   const [wasteTypes, setWasteTypes] = useState([]);
   const [currentStep, setCurrentStep] = useState(1);
   const [selectedTypes, setSelectedTypes] = useState([]);
@@ -16,11 +18,17 @@ const Setoran = () => {
   const [paymentMethod, setPaymentMethod] = useState('');
   const [isSuccess, setIsSuccess] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [smartBins, setSmartBins] = useState([]);
+  const [selectedSmartBin, setSelectedSmartBin] = useState('');
+
 
   useEffect(() => {
     api.get('/deposits/categories')
       .then(res => setWasteTypes(res.data))
       .catch(err => console.error("Gagal load kategori:", err));
+    api.get('/locations')
+      .then(res => setSmartBins(res.data.filter(l => l.type === 'bank_sampah')))
+      .catch(err => console.error("Gagal load bank sampah:", err));
   }, []);
 
   const toggleType = (id) => {
@@ -58,12 +66,14 @@ const Setoran = () => {
       await api.post('/deposits', {
         method,
         pickupDate: date || null,
-        pickupTime: 'Pagi', // Hardcoded for now
+        pickupTime: 'Pagi',
         pickupAddress: address,
         paymentMethod,
-        items
+        items,
+        smartBinId: undefined // Bank Sampah tidak mempengaruhi kapasitas Smart Bin
       });
 
+      await refetchProfile();
       setIsSuccess(true);
       setTimeout(() => {
         navigate('/dashboard');
@@ -295,6 +305,39 @@ const Setoran = () => {
                       </label>
                     </div>
                   </section>
+
+                  {/* Bank Sampah Selector (dropoff only) */}
+                  {method === 'dropoff' && smartBins.length > 0 && (
+                    <section className="bg-surface-container-lowest rounded-3xl shadow-[0_4px_20px_-2px_rgba(22,163,74,0.08)] border border-outline-variant/10 p-lg md:p-xl">
+                      <h2 className="font-headline-md text-[24px] font-bold text-on-surface mb-2">Pilih Bank Sampah Tujuan</h2>
+                      <p className="font-body-md text-body-md text-on-surface-variant mb-lg">Pilih Bank Sampah tempat Anda akan menyetor sampah secara langsung.</p>
+                      <div className="flex flex-col gap-3">
+                        {smartBins.map(bin => (
+                          <label key={bin.id} className={`relative flex items-center gap-4 p-4 rounded-2xl border-2 cursor-pointer transition-all ${
+                            selectedSmartBin === bin.id ? 'border-primary bg-primary/5 shadow-md' : 'border-outline-variant/30 bg-surface hover:border-primary/50'
+                          }`}>
+                            <input type="radio" name="banksampah" value={bin.id} checked={selectedSmartBin === bin.id} onChange={() => setSelectedSmartBin(bin.id)} className="sr-only" />
+                            <div className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${selectedSmartBin === bin.id ? 'bg-primary text-on-primary' : 'bg-blue-50 text-blue-600'}`}>
+                              <span className="material-symbols-outlined icon-fill text-2xl">storefront</span>
+                            </div>
+                            <div className="flex-1">
+                              <p className="font-bold text-on-surface text-[15px]">{bin.name}</p>
+                              <p className="text-[12px] text-on-surface-variant mt-0.5">{bin.address}</p>
+                              {bin.operatingHours && (
+                                <div className="flex items-center gap-1 mt-1">
+                                  <span className="material-symbols-outlined text-[#064E3B] text-[14px]">schedule</span>
+                                  <span className="text-[12px] text-[#064E3B] font-medium">{bin.operatingHours}</span>
+                                </div>
+                              )}
+                            </div>
+                            <span className={`material-symbols-outlined text-[20px] ${ selectedSmartBin === bin.id ? 'text-primary icon-fill' : 'text-outline-variant' }`}>
+                              {selectedSmartBin === bin.id ? 'check_circle' : 'radio_button_unchecked'}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </section>
+                  )}
                 </motion.div>
               )}
 

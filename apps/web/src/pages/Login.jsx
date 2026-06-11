@@ -23,7 +23,16 @@ const Login = () => {
       if (error) {
         setError(error.message || 'Login gagal. Periksa kembali email dan password Anda.');
       } else {
-        window.location.href = '/dashboard';
+        const role = data?.user?.role;
+        if (role === 'admin') {
+          window.location.href = '/admin';
+        } else if (role === 'petugas') {
+          window.location.href = '/petugas';
+        } else if (role === 'mitra') {
+          window.location.href = '/mitra';
+        } else {
+          window.location.href = '/dashboard';
+        }
       }
     } catch (err) {
       setError('Terjadi kesalahan jaringan.');

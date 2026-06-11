@@ -1,14 +1,16 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import DashboardLayout from '../components/DashboardLayout';
+import { useAuth } from '../context/AuthContext';
 import api from '../lib/api';
 
 const getTypeColor = (type) => {
   switch(type) {
-    case 'anorganik': return 'text-primary bg-primary/10';
-    case 'organik': return 'text-tertiary bg-tertiary/10';
-    case 'b3': return 'text-error bg-error/10';
-    case 'kertas': return 'text-blue-600 bg-blue-100';
+    case 'setoran': return 'text-primary bg-primary/10';
+    case 'penjemputan': return 'text-[#F59E0B] bg-[#FEF3C7]';
+    case 'penukaran': return 'text-tertiary bg-tertiary/10';
+    case 'pembelian': return 'text-purple-700 bg-purple-100';
     default: return 'text-outline bg-surface-variant';
   }
 };
@@ -16,8 +18,9 @@ const getTypeColor = (type) => {
 const getStatusColor = (status) => {
   switch(status) {
     case 'selesai': return 'text-primary';
-    case 'diproses': return 'text-secondary-container';
-    case 'penjemputan': return 'text-outline';
+    case 'completed': return 'text-primary';
+    case 'pending': return 'text-secondary-container';
+    case 'diproses': return 'text-blue-600';
     default: return 'text-outline';
   }
 };
@@ -25,44 +28,159 @@ const getStatusColor = (status) => {
 const getStatusIcon = (status) => {
   switch(status) {
     case 'selesai': return 'check_circle';
-    case 'diproses': return 'hourglass_top';
-    case 'penjemputan': return 'local_shipping';
+    case 'completed': return 'check_circle';
+    case 'pending': return 'hourglass_top';
+    case 'diproses': return 'sync';
     default: return 'info';
   }
 };
 
 const Riwayat = () => {
+  const { profile, refetchProfile } = useAuth();
+  const [searchParams] = useSearchParams();
+  const initialFilterType = searchParams.get('filter') || 'semua';
+  
   const [transactions, setTransactions] = useState([]);
-  const [filterType, setFilterType] = useState('semua');
-  const [filterStatus, setFilterStatus] = useState('semua');
+  
+  // Temporary input states
+  const [filterTypeInput, setFilterTypeInput] = useState(initialFilterType);
+  const [filterStatusInput, setFilterStatusInput] = useState('semua');
+  const [filterStartDateInput, setFilterStartDateInput] = useState('');
+  const [filterEndDateInput, setFilterEndDateInput] = useState('');
+  
+  // Applied filters
+  const [appliedFilters, setAppliedFilters] = useState({
+    type: initialFilterType,
+    status: 'semua',
+    startDate: '',
+    endDate: ''
+  });
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10;
+
+  const handleApplyFilters = () => {
+    setAppliedFilters({
+      type: filterTypeInput,
+      status: filterStatusInput,
+      startDate: filterStartDateInput,
+      endDate: filterEndDateInput
+    });
+    setCurrentPage(1);
+  };
+
+  const handleCompleteOrder = async (orderId) => {
+    try {
+      await api.put(`/marketplace/orders/${orderId}/complete`);
+      alert('Pesanan telah dikonfirmasi selesai!');
+      // Let the interval refetch, or we can manually refresh here
+    } catch (err) {
+      alert('Gagal mengkonfirmasi pesanan: ' + (err.response?.data?.error || err.message));
+    }
+  };
 
   useEffect(() => {
-    api.get('/deposits')
-      .then(res => {
-        const mapped = res.data.map(d => {
+    const fetchAll = async () => {
+      try {
+        const [depRes, ordRes, rewRes] = await Promise.all([
+          api.get('/deposits').catch(() => ({ data: [] })),
+          api.get('/marketplace/orders').catch(() => ({ data: [] })),
+          api.get('/rewards/history').catch(() => ({ data: [] }))
+        ]);
+
+        const deposits = depRes.data.map(d => {
           const dateObj = new Date(d.createdAt);
+          const isPickup = d.method === 'pickup';
           return {
             id: d.id,
+            rawDate: dateObj,
             date: dateObj.toLocaleDateString('id-ID', { month: 'short', day: 'numeric', year: 'numeric' }),
             time: dateObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-            type: d.method === 'pickup' ? 'organik' : 'anorganik', // Just a placeholder color mapping
-            typeLabel: d.method === 'pickup' ? 'Jemput' : 'Antar',
+            type: isPickup ? 'penjemputan' : 'setoran',
+            typeLabel: isPickup ? 'Penjemputan' : 'Antar Langsung',
+            icon: isPickup ? 'local_shipping' : 'recycling',
             weight: d.totalWeight || 0,
-            points: d.totalPoints || 0,
+            points: `+${d.totalPoints || 0}`,
+            pointsValue: d.totalPoints || 0,
             status: d.status || 'pending',
             statusLabel: (d.status || 'pending').charAt(0).toUpperCase() + (d.status || 'pending').slice(1)
           };
         });
-        setTransactions(mapped);
-      })
-      .catch(err => console.error("Gagal memuat riwayat", err));
-  }, []);
+
+        const rewards = rewRes.data.map(r => {
+          const dateObj = new Date(r.createdAt);
+            return {
+              id: r.id,
+              rawDate: dateObj,
+              date: dateObj.toLocaleDateString('id-ID', { month: 'short', day: 'numeric', year: 'numeric' }),
+              time: dateObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+              type: 'penukaran',
+              typeLabel: 'Reward',
+              icon: 'card_giftcard',
+              weight: '-',
+              points: `-${r.pointsSpent || 0}`,
+              pointsValue: -(r.pointsSpent || 0),
+              status: r.status || 'selesai',
+              statusLabel: (r.status || 'selesai').charAt(0).toUpperCase() + (r.status || 'selesai').slice(1)
+            };
+        });
+
+        const orders = ordRes.data.map(o => {
+          const dateObj = new Date(o.createdAt);
+          return {
+            id: o.id,
+            rawDate: dateObj,
+            date: dateObj.toLocaleDateString('id-ID', { month: 'short', day: 'numeric', year: 'numeric' }),
+            time: dateObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+            type: 'pembelian',
+            typeLabel: 'Pembelian Marketplace',
+            icon: 'shopping_bag',
+            weight: '-',
+            points: o.paymentMethod === 'points' ? `-${o.totalPoints || 0}` : '-',
+            pointsValue: o.paymentMethod === 'points' ? -(o.totalPoints || 0) : 0,
+            status: o.status || 'pending',
+            statusLabel: o.status === 'pending' ? 'Diproses' : o.status === 'completed' ? 'Selesai' : o.status,
+            extra: o.paymentMethod === 'transfer' ? `Rp ${(o.totalPrice || 0).toLocaleString('id-ID')}` : null,
+          };
+        });
+
+        const merged = [...deposits, ...orders, ...rewards].sort((a, b) => b.rawDate - a.rawDate);
+        setTransactions(merged);
+      } catch (err) {
+        console.error("Gagal memuat riwayat", err);
+      }
+    };
+
+    fetchAll();
+    const intervalId = setInterval(() => {
+      fetchAll();
+      refetchProfile(); // Update global points as well
+    }, 5000);
+
+    return () => clearInterval(intervalId);
+  }, [refetchProfile]);
 
   const filteredData = transactions.filter(t => {
-    const matchType = filterType === 'semua' || t.type === filterType;
-    const matchStatus = filterStatus === 'semua' || t.status === filterStatus;
-    return matchType && matchStatus;
+    const matchType = appliedFilters.type === 'semua' || t.type === appliedFilters.type;
+    const matchStatus = appliedFilters.status === 'semua' || t.status === appliedFilters.status;
+    
+    let matchDate = true;
+    if (appliedFilters.startDate) {
+      const start = new Date(appliedFilters.startDate);
+      start.setHours(0, 0, 0, 0);
+      matchDate = matchDate && t.rawDate >= start;
+    }
+    if (appliedFilters.endDate) {
+      const end = new Date(appliedFilters.endDate);
+      end.setHours(23, 59, 59, 999);
+      matchDate = matchDate && t.rawDate <= end;
+    }
+
+    return matchType && matchStatus && matchDate;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filteredData.length / itemsPerPage));
+  const paginatedData = filteredData.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   return (
     <DashboardLayout activePage="riwayat">
@@ -86,7 +204,7 @@ const Riwayat = () => {
             <h3 className="font-label-md text-[14px] md:text-[16px] text-on-surface-variant font-bold mb-4 relative z-10">Total Setoran</h3>
             <div className="flex items-baseline gap-2 relative z-10">
               <span className="font-display-lg text-[40px] md:text-[56px] text-primary font-black leading-none">
-                {transactions.reduce((acc, curr) => acc + Number(curr.weight), 0).toFixed(1)}
+                {transactions.reduce((acc, curr) => acc + (curr.weight !== '-' ? Number(curr.weight) : 0), 0).toFixed(1)}
               </span>
               <span className="font-label-md text-on-surface-variant font-bold">kg</span>
             </div>
@@ -108,7 +226,7 @@ const Riwayat = () => {
             <h3 className="font-label-md text-[14px] md:text-[16px] text-on-surface-variant font-bold mb-4 relative z-10">Poin Terkumpul</h3>
             <div className="flex items-baseline gap-2 relative z-10">
               <span className="font-display-lg text-[40px] md:text-[56px] text-secondary-container font-black leading-none">
-                {transactions.reduce((acc, curr) => acc + Number(curr.points), 0)}
+                {(profile?.totalPoints || 0).toLocaleString('id-ID')}
               </span>
               <span className="font-label-md text-on-surface-variant font-bold">pts</span>
             </div>
@@ -127,7 +245,8 @@ const Riwayat = () => {
               <div className="relative w-full sm:flex-1">
                 <input 
                   type="date" 
-                  defaultValue="2023-10-01"
+                  value={filterStartDateInput}
+                  onChange={(e) => setFilterStartDateInput(e.target.value)}
                   onClick={(e) => e.target.showPicker && e.target.showPicker()}
                   className="w-full bg-surface-container-lowest border-2 border-outline-variant/40 rounded-xl pl-3 pr-10 py-3 text-[16px] sm:text-[14px] text-on-surface focus:border-primary focus:ring-4 focus:ring-primary/20 transition-all outline-none cursor-pointer [&::-webkit-calendar-picker-indicator]:hidden"
                 />
@@ -138,7 +257,8 @@ const Riwayat = () => {
               <div className="relative w-full sm:flex-1">
                 <input 
                   type="date" 
-                  defaultValue="2023-10-31"
+                  value={filterEndDateInput}
+                  onChange={(e) => setFilterEndDateInput(e.target.value)}
                   onClick={(e) => e.target.showPicker && e.target.showPicker()}
                   className="w-full bg-surface-container-lowest border-2 border-outline-variant/40 rounded-xl pl-3 pr-10 py-3 text-[16px] sm:text-[14px] text-on-surface focus:border-primary focus:ring-4 focus:ring-primary/20 transition-all outline-none cursor-pointer [&::-webkit-calendar-picker-indicator]:hidden"
                 />
@@ -148,18 +268,18 @@ const Riwayat = () => {
           </div>
           
           <div className="w-full md:flex-1">
-            <label className="block font-label-sm text-label-sm text-on-surface-variant mb-2">Jenis Sampah</label>
+            <label className="block font-label-sm text-label-sm text-on-surface-variant mb-2">Jenis Transaksi</label>
             <div className="relative">
               <select 
-                value={filterType}
-                onChange={(e) => setFilterType(e.target.value)}
+                value={filterTypeInput}
+                onChange={(e) => setFilterTypeInput(e.target.value)}
                 className="w-full bg-surface-container-lowest border-2 border-outline-variant/40 rounded-xl pl-4 pr-12 py-3 text-[16px] sm:text-[14px] text-on-surface focus:border-primary focus:ring-4 focus:ring-primary/20 transition-all outline-none appearance-none bg-none cursor-pointer"
               >
-                <option value="semua">Semua Jenis</option>
-                <option value="organik">Organik</option>
-                <option value="anorganik">Anorganik</option>
-                <option value="b3">B3 (Berbahaya)</option>
-                <option value="kertas">Kertas</option>
+                <option value="semua">Semua Transaksi</option>
+                <option value="setoran">Antar ke Bank Sampah</option>
+                <option value="penjemputan">Penjemputan Sampah</option>
+                <option value="penukaran">Penukaran Poin/Reward</option>
+                <option value="pembelian">Pembelian Marketplace</option>
               </select>
               <span className="material-symbols-outlined absolute right-4 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none">expand_more</span>
             </div>
@@ -169,20 +289,22 @@ const Riwayat = () => {
             <label className="block font-label-sm text-label-sm text-on-surface-variant mb-2">Status</label>
             <div className="relative">
               <select 
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
+                value={filterStatusInput}
+                onChange={(e) => setFilterStatusInput(e.target.value)}
                 className="w-full bg-surface-container-lowest border-2 border-outline-variant/40 rounded-xl pl-4 pr-12 py-3 text-[16px] sm:text-[14px] text-on-surface focus:border-primary focus:ring-4 focus:ring-primary/20 transition-all outline-none appearance-none bg-none cursor-pointer"
               >
                 <option value="semua">Semua Status</option>
                 <option value="selesai">Selesai</option>
-                <option value="diproses">Diproses</option>
-                <option value="penjemputan">Penjemputan</option>
+                <option value="pending">Pending / Tertunda</option>
               </select>
               <span className="material-symbols-outlined absolute right-4 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none">expand_more</span>
             </div>
           </div>
           
-          <button className="w-full md:w-auto bg-primary/10 text-primary font-bold hover:bg-primary/20 hover:shadow-md px-6 py-3 rounded-xl transition-all flex items-center justify-center gap-2 mt-4 md:mt-0 active:scale-95 border-2 border-primary/20">
+          <button 
+            onClick={handleApplyFilters}
+            className="w-full md:w-auto bg-primary/10 text-primary font-bold hover:bg-primary/20 hover:shadow-md px-6 py-3 rounded-xl transition-all flex items-center justify-center gap-2 mt-4 md:mt-0 active:scale-95 border-2 border-primary/20"
+          >
             <span className="material-symbols-outlined">filter_list</span>
             Terapkan
           </button>
@@ -195,16 +317,16 @@ const Riwayat = () => {
               <thead>
                 <tr className="bg-surface-container-low/50 border-b-2 border-outline-variant/20">
                   <th className="p-5 font-label-md text-on-surface-variant uppercase tracking-wider font-bold">Tanggal</th>
-                  <th className="p-5 font-label-md text-on-surface-variant uppercase tracking-wider font-bold">Jenis Sampah</th>
-                  <th className="p-5 font-label-md text-on-surface-variant uppercase tracking-wider font-bold text-right">Berat (kg)</th>
-                  <th className="p-5 font-label-md text-on-surface-variant uppercase tracking-wider font-bold text-right">Poin</th>
+                  <th className="p-5 font-label-md text-on-surface-variant uppercase tracking-wider font-bold">Jenis Transaksi</th>
+                  <th className="p-5 font-label-md text-on-surface-variant uppercase tracking-wider font-bold text-right">Berat / Info</th>
+                  <th className="p-5 font-label-md text-on-surface-variant uppercase tracking-wider font-bold text-right">Poin / Total</th>
                   <th className="p-5 font-label-md text-on-surface-variant uppercase tracking-wider font-bold">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/10">
                 <AnimatePresence>
-                  {filteredData.length > 0 ? (
-                    filteredData.map((t, index) => (
+                  {paginatedData.length > 0 ? (
+                    paginatedData.map((t, index) => (
                       <motion.tr 
                         key={t.id}
                         initial={{ opacity: 0, y: 10 }}
@@ -219,18 +341,33 @@ const Riwayat = () => {
                         </td>
                         <td className="p-5">
                           <span className={`inline-flex items-center px-3 py-1.5 rounded-full text-[13px] font-bold ${getTypeColor(t.type)}`}>
-                            <span className={`w-2 h-2 rounded-full mr-2 bg-current opacity-70`}></span>
+                            <span className="material-symbols-outlined text-[16px] mr-2">{t.icon}</span>
                             {t.typeLabel}
                           </span>
                         </td>
-                        <td className="p-5 text-right font-bold text-on-surface text-[16px]">{t.weight}</td>
-                        <td className="p-5 text-right font-bold text-primary text-[16px]">+{t.points}</td>
-                        <td className="p-5">
-                          <span className={`inline-flex items-center gap-1.5 font-bold text-[14px] ${getStatusColor(t.status)}`}>
-                            <span className="material-symbols-outlined text-[18px]">{getStatusIcon(t.status)}</span>
-                            {t.statusLabel}
-                          </span>
+                        <td className="p-5 text-right font-bold text-on-surface text-[16px]">
+                          {t.extra || (t.weight !== '-' ? `${t.weight} kg` : '-')}
                         </td>
+                        <td className={`p-5 text-right font-bold text-[16px] ${t.pointsValue < 0 ? 'text-error' : t.pointsValue > 0 ? 'text-primary' : 'text-on-surface'}`}>
+                          {t.points !== '-' ? t.points : <span className="text-on-surface-variant text-sm">—</span>}
+                        </td>
+                          <td className="p-5">
+                            <span className={`inline-flex items-center gap-1.5 font-bold text-[14px] ${getStatusColor(t.status)}`}>
+                              <span className="material-symbols-outlined text-[18px]">{getStatusIcon(t.status)}</span>
+                              {t.statusLabel}
+                            </span>
+                            {t.type === 'pembelian' && t.status === 'pending' && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleCompleteOrder(t.id);
+                                }}
+                                className="block mt-2 text-xs bg-primary text-white px-2 py-1 rounded-md font-bold hover:bg-primary-container hover:text-on-primary-container"
+                              >
+                                Konfirmasi Selesai
+                              </button>
+                            )}
+                          </td>
                       </motion.tr>
                     ))
                   ) : (
@@ -250,12 +387,27 @@ const Riwayat = () => {
           
           {/* Pagination Footer */}
           <div className="p-5 border-t border-outline-variant/20 flex flex-col sm:flex-row items-center justify-between bg-surface-container-lowest gap-4">
-            <span className="text-sm font-bold text-on-surface-variant">Menampilkan {filteredData.length} dari {transactions.length} data</span>
+            <span className="text-sm font-bold text-on-surface-variant">
+              Menampilkan {filteredData.length === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1} - {Math.min(currentPage * itemsPerPage, filteredData.length)} dari {filteredData.length} transaksi
+            </span>
             <div className="flex gap-2">
-              <button className="w-10 h-10 rounded-xl bg-surface border-2 border-outline-variant/30 text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-50 flex items-center justify-center active:scale-95" disabled>
+              <button 
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="w-10 h-10 rounded-xl bg-surface border-2 border-outline-variant/30 text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-50 flex items-center justify-center active:scale-95"
+              >
                 <span className="material-symbols-outlined text-[20px]">chevron_left</span>
               </button>
-              <button className="w-10 h-10 rounded-xl bg-surface border-2 border-outline-variant/30 text-on-surface hover:bg-surface-container-high transition-colors flex items-center justify-center active:scale-95">
+              
+              <div className="flex items-center gap-1 px-2 font-bold text-[14px] text-on-surface">
+                Halaman {currentPage} dari {totalPages}
+              </div>
+
+              <button 
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="w-10 h-10 rounded-xl bg-surface border-2 border-outline-variant/30 text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-50 flex items-center justify-center active:scale-95"
+              >
                 <span className="material-symbols-outlined text-[20px]">chevron_right</span>
               </button>
             </div>

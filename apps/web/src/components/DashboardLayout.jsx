@@ -9,9 +9,31 @@ const DashboardLayout = ({ children, activePage = 'dashboard' }) => {
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   
-  const { profile } = useAuth();
+  const { profile, totalDeposits, notifications, refetchNotifications } = useAuth();
+  
+  const unreadCount = notifications?.filter(n => !n.isRead).length || 0;
+
+  useEffect(() => {
+    if (isNotifOpen && unreadCount > 0) {
+      const markAsRead = async () => {
+        try {
+          const api = (await import('../lib/api.js')).default;
+          await api.put('/notifications/read-all');
+          refetchNotifications();
+        } catch (err) {
+          console.error('Failed to mark read', err);
+        }
+      };
+      markAsRead();
+    }
+  }, [isNotifOpen, unreadCount, refetchNotifications]);
   
   const avatarUrl = profile?.avatarUrl || "https://api.dicebear.com/7.x/avataaars/svg?seed=Siti&backgroundColor=c0aede,ffdfbf,d1d4f9";
+
+  let currentBadge = null;
+  if (totalDeposits >= 5) currentBadge = '/badges/gold.png';
+  else if (totalDeposits >= 3) currentBadge = '/badges/silver.png';
+  else if (totalDeposits >= 1) currentBadge = '/badges/bronze.png';
 
   const getLinkClass = (page) => {
     if (activePage === page) {
@@ -118,26 +140,32 @@ const DashboardLayout = ({ children, activePage = 'dashboard' }) => {
               >
                 <span className="material-symbols-outlined">menu</span>
               </button>
-              {activePage !== 'marketplace' && activePage !== 'forum' && activePage !== 'leaderboard' && activePage !== 'edukasi' ? (
-                <div className="hidden lg:flex items-center relative group">
-                  <span className="material-symbols-outlined absolute left-4 text-on-surface-variant group-focus-within:text-primary transition-colors text-[20px] pointer-events-none">search</span>
-                  <input 
-                    className="w-72 bg-white border-2 border-outline-variant/40 hover:border-primary/50 focus:border-primary focus:ring-4 focus:ring-primary/10 rounded-full py-2.5 pl-11 pr-4 text-[14px] font-bold text-on-surface outline-none transition-all placeholder:text-on-surface-variant/60 shadow-sm" 
-                    placeholder="Cari di EcoKadia..." 
-                    type="text" 
-                  />
-                </div>
-              ) : (
-                <h2 className="hidden lg:block font-headline-md text-[20px] font-black text-on-surface capitalize tracking-wide">{activePage}</h2>
-              )}
+              <h2 className="hidden lg:block font-headline-md text-[20px] font-black text-on-surface capitalize tracking-wide">{activePage}</h2>
             </div>
             <div className="flex items-center gap-md">
               <button className="text-on-surface-variant hover:text-primary transition-colors hover:bg-primary/5 p-2 rounded-full relative" onClick={() => setIsNotifOpen(!isNotifOpen)}>
                 <span className="material-symbols-outlined">notifications</span>
-                <span className="absolute top-2 right-2 w-2 h-2 bg-error rounded-full"></span>
+                {unreadCount > 0 && (
+                  <span className="absolute top-2 right-2 w-2.5 h-2.5 bg-error rounded-full border-2 border-surface"></span>
+                )}
               </button>
-              <Link to="/profil" className="w-10 h-10 rounded-full bg-secondary-container overflow-hidden border-2 border-surface shadow-sm cursor-pointer hover:border-primary transition-colors">
-                <img alt="User profile avatar" className="w-full h-full object-cover" src={avatarUrl} />
+              
+              <Link to="/profil" className="relative flex items-center justify-center cursor-pointer group ml-2 gap-3 hover:bg-surface-variant/50 p-1.5 rounded-full pr-4 transition-colors">
+                <div className="w-10 h-10 rounded-full bg-secondary-container overflow-hidden border-[3px] border-surface shadow-sm group-hover:border-primary transition-colors relative z-10 shrink-0">
+                  <img alt="User profile avatar" className="w-full h-full object-cover" src={avatarUrl} />
+                </div>
+                {currentBadge && (
+                   <div className="absolute left-1.5 top-1.5 z-20 pointer-events-none flex items-center justify-center w-10 h-10">
+                     <img src={currentBadge} alt="User Badge Frame" className="w-full h-full object-contain drop-shadow-md group-hover:scale-[1.05] transition-transform" style={{ transform: 'scale(1.75)' }} />
+                   </div>
+                )}
+                <div className="hidden sm:flex flex-col items-start justify-center text-left">
+                  <span className="text-sm font-bold text-on-surface leading-tight">{profile?.name || 'User'}</span>
+                  <div className="flex items-center gap-1 text-on-surface-variant">
+                    <span className="text-xs font-medium capitalize">{profile?.role || 'Warga'}</span>
+                    <span className="material-symbols-outlined text-[14px]">expand_more</span>
+                  </div>
+                </div>
               </Link>
             </div>
           </header>
@@ -147,51 +175,41 @@ const DashboardLayout = ({ children, activePage = 'dashboard' }) => {
         <div className={`fixed top-20 right-4 lg:right-8 w-[calc(100vw-2rem)] sm:w-80 md:w-[400px] bg-white/80 backdrop-blur-xl border border-white/40 rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] z-[60] overflow-hidden flex flex-col transform origin-top-right transition-all duration-300 ${isNotifOpen ? 'scale-100 opacity-100' : 'scale-95 opacity-0 pointer-events-none'}`}>
           <div className="px-lg py-md border-b border-outline-variant/30 flex justify-between items-center bg-surface/80">
             <h3 className="text-headline-sm font-headline-sm font-bold text-on-surface">Notifikasi</h3>
-            <button className="text-label-sm font-label-sm text-primary font-medium hover:underline">Tandai semua dibaca</button>
+            {unreadCount > 0 && (
+              <button 
+                className="text-label-sm font-label-sm text-primary font-medium hover:underline cursor-pointer"
+                disabled
+              >
+                Menandai dibaca...
+              </button>
+            )}
           </div>
-          <div className="flex-1 overflow-y-auto max-h-[614px]">
-            {/* Notification Items */}
-            <div className="px-lg py-md border-b border-outline-variant/10 hover:bg-surface-container-low transition-colors cursor-pointer flex gap-md bg-primary/5">
-              <div className="w-10 h-10 rounded-full bg-primary-container text-primary flex items-center justify-center flex-shrink-0 mt-1">
-                <span className="material-symbols-outlined" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
-              </div>
-              <div>
-                <h4 className="text-label-md font-label-md text-on-surface font-bold mb-xs">Setoran Berhasil</h4>
-                <p className="text-body-md font-body-md text-on-surface-variant text-sm leading-snug">Setoran 2.5kg plastik botol telah dikonfirmasi oleh Bank Sampah Kadia.</p>
-                <span className="text-label-sm font-label-sm text-outline mt-sm block">Baru saja</span>
-              </div>
+          <div className="flex-1 overflow-y-auto max-h-[400px]">
+              {/* Notification Items */}
+              {notifications && notifications.length > 0 ? (
+                notifications.map(notif => (
+                  <div key={notif.id} className={`px-lg py-md border-b border-outline-variant/10 transition-colors flex gap-md ${notif.isRead ? 'bg-transparent hover:bg-surface-container-lowest' : 'bg-primary/5 hover:bg-primary/10'}`}>
+                    <div className="w-10 h-10 rounded-full bg-primary-container text-primary flex items-center justify-center flex-shrink-0 mt-1">
+                      <span className="material-symbols-outlined" style={{ fontVariationSettings: "'FILL' 1" }}>
+                        {notif.type === 'FORUM_LIKE' ? 'favorite' : notif.type === 'FORUM_COMMENT' ? 'chat_bubble' : 'notifications'}
+                      </span>
+                    </div>
+                    <div>
+                      <h4 className="text-label-md font-label-md text-on-surface font-bold mb-xs">{notif.title}</h4>
+                      <p className="text-body-md font-body-md text-on-surface-variant text-sm leading-snug">{notif.message}</p>
+                      <span className="text-label-sm font-label-sm text-outline mt-sm block">
+                        {new Date(notif.createdAt).toLocaleDateString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="p-8 text-center text-on-surface-variant">
+                  <span className="material-symbols-outlined text-[48px] mb-4 opacity-50">notifications_off</span>
+                  <p className="font-medium">Belum ada notifikasi</p>
+                </div>
+              )}
             </div>
-            <div className="px-lg py-md border-b border-outline-variant/10 hover:bg-surface-container-low transition-colors cursor-pointer flex gap-md bg-primary/5">
-              <div className="w-10 h-10 rounded-full bg-secondary-fixed text-on-secondary-container flex items-center justify-center flex-shrink-0 mt-1">
-                <span className="material-symbols-outlined" style={{ fontVariationSettings: "'FILL' 1" }}>stars</span>
-              </div>
-              <div>
-                <h4 className="text-label-md font-label-md text-on-surface font-bold mb-xs">Reward Baru Tersedia</h4>
-                <p className="text-body-md font-body-md text-on-surface-variant text-sm leading-snug">Voucher diskon 20% di Toko Sayur Lestari sekarang bisa ditukar dengan 500 Poin.</p>
-                <span className="text-label-sm font-label-sm text-outline mt-sm block">2 jam yang lalu</span>
-              </div>
-            </div>
-            <div className="px-lg py-md border-b border-outline-variant/10 hover:bg-surface-container-low transition-colors cursor-pointer flex gap-md">
-              <div className="w-10 h-10 rounded-full bg-surface-variant text-on-surface-variant flex items-center justify-center flex-shrink-0 mt-1">
-                <span className="material-symbols-outlined">forum</span>
-              </div>
-              <div>
-                <h4 className="text-label-md font-label-md text-on-surface font-bold mb-xs">Pengumuman Forum</h4>
-                <p className="text-body-md font-body-md text-on-surface-variant text-sm leading-snug">Diskusi baru tentang "Cara Efektif Kompos di Rumah" telah dipublikasikan.</p>
-                <span className="text-label-sm font-label-sm text-outline mt-sm block">Kemarin</span>
-              </div>
-            </div>
-            <div className="px-lg py-md hover:bg-surface-container-low transition-colors cursor-pointer flex gap-md">
-              <div className="w-10 h-10 rounded-full bg-tertiary-container text-on-tertiary-container flex items-center justify-center flex-shrink-0 mt-1">
-                <span className="material-symbols-outlined">local_shipping</span>
-              </div>
-              <div>
-                <h4 className="text-label-md font-label-md text-on-surface font-bold mb-xs">Jadwal Penjemputan</h4>
-                <p className="text-body-md font-body-md text-on-surface-variant text-sm leading-snug">Pengingat: Truk sampah organik akan tiba besok pagi pukul 07:00 WITA.</p>
-                <span className="text-label-sm font-label-sm text-outline mt-sm block">Kemarin</span>
-              </div>
-            </div>
-          </div>
           <div className="px-lg py-sm border-t border-outline-variant/30 bg-surface/50 text-center">
             <button className="text-label-md font-label-md text-primary font-bold hover:text-primary-container transition-colors py-2">Lihat Semua Notifikasi</button>
           </div>

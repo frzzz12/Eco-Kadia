@@ -25,8 +25,9 @@ const Profil = () => {
   const [isSettingUp2FA, setIsSettingUp2FA] = useState(false);
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [passwordForm, setPasswordForm] = useState({ current: '', new: '', confirm: '' });
+  const [totalWeight, setTotalWeight] = useState(0);
   
-  const { user, profile, refetchProfile } = useAuth();
+  const { user, profile, totalDeposits, refetchProfile } = useAuth();
   const [editForm, setEditForm] = useState({
     name: user?.name || "",
     location: profile?.district ? `Kecamatan ${profile.district}, Kelurahan ${profile.village}` : "Kecamatan Kadia, Kelurahan Bende",
@@ -39,6 +40,11 @@ const Profil = () => {
     ? new Date(user.createdAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
     : 'Baru saja';
 
+  let currentBadge = null;
+  if (totalDeposits >= 5) currentBadge = '/badges/gold.png';
+  else if (totalDeposits >= 3) currentBadge = '/badges/silver.png';
+  else if (totalDeposits >= 1) currentBadge = '/badges/bronze.png';
+
   useEffect(() => {
     if (user || profile) {
       setEditForm({
@@ -48,6 +54,13 @@ const Profil = () => {
         address: profile?.address || "Jl. Boulevard No. 123, Kel. Bende",
         avatarUrl: profile?.avatarUrl || DEFAULT_AVATARS[0]
       });
+
+      api.get('/deposits')
+        .then(res => {
+          const weight = res.data.reduce((acc, curr) => acc + Number(curr.totalWeight || 0), 0);
+          setTotalWeight(weight);
+        })
+        .catch(console.error);
     }
   }, [user, profile]);
 
@@ -143,20 +156,25 @@ const Profil = () => {
         <div className="flex flex-col gap-8">
           
           {/* Hero Profile Section */}
-          <section className="bg-white/70 backdrop-blur-md rounded-[32px] p-6 md:p-8 flex flex-col md:flex-row items-center md:items-start gap-6 md:gap-8 relative overflow-hidden shadow-[0_4px_20px_-2px_rgba(22,163,74,0.08)] border border-white/20">
-            <div className="absolute -right-20 -top-20 w-64 h-64 bg-primary/10 rounded-full blur-3xl -z-10"></div>
+          <section className="bg-white/70 backdrop-blur-md rounded-[32px] p-6 md:p-8 flex flex-col md:flex-row items-center md:items-start gap-6 md:gap-8 relative shadow-[0_4px_20px_-2px_rgba(22,163,74,0.08)] border border-white/20">
+            <div className="absolute -right-20 -top-20 w-64 h-64 bg-primary/10 rounded-full blur-3xl -z-10 overflow-hidden rounded-[32px]"></div>
             
-            <div className="relative shrink-0">
-              <div className="w-32 h-32 md:w-40 md:h-40 rounded-full overflow-hidden border-4 border-white shadow-lg">
+            <div className="relative shrink-0 flex items-center justify-center w-32 h-32 md:w-40 md:h-40">
+              <div className="w-full h-full rounded-full overflow-hidden border-4 border-white shadow-lg relative z-10">
                 <img 
                   alt="Foto profil pengguna" 
                   className="w-full h-full object-cover" 
                   src={profile?.avatarUrl || DEFAULT_AVATARS[0]} 
                 />
               </div>
+              {currentBadge && (
+                <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center">
+                  <img src={currentBadge} alt="User Badge Frame" className="w-full h-full object-contain drop-shadow-lg" style={{ transform: 'scale(1.75)' }} />
+                </div>
+              )}
               <button 
                 onClick={() => { setIsEditModalOpen(true); }}
-                className="absolute bottom-1 right-1 md:bottom-2 md:right-2 w-9 h-9 md:w-10 md:h-10 bg-primary text-white rounded-full flex items-center justify-center shadow-lg hover:bg-primary-container hover:text-on-primary-container transition-colors border-2 border-white"
+                className="absolute bottom-1 right-1 md:bottom-2 md:right-2 w-9 h-9 md:w-10 md:h-10 bg-primary text-white rounded-full flex items-center justify-center shadow-lg hover:bg-primary-container hover:text-on-primary-container transition-colors border-2 border-white z-30"
               >
                 <span className="material-symbols-outlined text-[16px] md:text-[20px]">edit</span>
               </button>
@@ -193,7 +211,7 @@ const Profil = () => {
               <div className="flex items-end justify-between">
                 <div>
                   <p className="text-[40px] md:text-[48px] font-extrabold leading-none">
-                    0<span className="text-[18px] md:text-[20px] ml-1 font-semibold">kg</span>
+                    {totalWeight}<span className="text-[18px] md:text-[20px] ml-1 font-semibold">kg</span>
                   </p>
                   <p className="text-[14px] font-medium opacity-80 mt-1">Total Sampah Didaur Ulang</p>
                 </div>
@@ -208,7 +226,7 @@ const Profil = () => {
               <div className="w-12 h-12 bg-surface-container-low text-primary rounded-full flex items-center justify-center mb-3">
                 <span className="material-symbols-outlined text-[24px]" style={{ fontVariationSettings: "'FILL' 1" }}>park</span>
               </div>
-              <p className="text-[24px] font-bold text-on-surface">0</p>
+              <p className="text-[24px] font-bold text-on-surface">{Math.floor(totalWeight / 10)}</p>
               <p className="text-[14px] font-medium text-on-surface-variant">Pohon Diselamatkan</p>
             </div>
 
@@ -223,28 +241,48 @@ const Profil = () => {
 
             {/* Badges */}
             <div className="md:col-span-2 bg-surface rounded-[24px] p-6 flex flex-col shadow-[0_4px_20px_-2px_rgba(22,163,74,0.08)] border border-outline-variant/10">
-              <h3 className="text-[20px] font-semibold text-on-surface mb-4">Lencana & Prestasi</h3>
+              <h3 className="text-[20px] font-semibold text-on-surface mb-2">Lencana & Prestasi</h3>
+              <p className="text-[13px] text-on-surface-variant mb-5 font-medium leading-relaxed">Kumpulkan lencana eksklusif ini dengan rutin menyetor sampah Anda! Semakin banyak menyetor, semakin tinggi prestasinya.</p>
+              
               <div className="flex gap-4 overflow-x-auto pb-2" style={{ scrollbarWidth: 'none' }}>
                 
-                <div className="flex flex-col items-center min-w-[80px] opacity-50 grayscale">
-                  <div className="w-16 h-16 rounded-full bg-surface-container-highest text-on-surface-variant flex items-center justify-center mb-2 border border-outline-variant">
-                    <span className="material-symbols-outlined text-[32px]" style={{ fontVariationSettings: "'FILL' 1" }}>military_tech</span>
+                {/* Bronze Badge */}
+                <div className={`flex flex-col items-center min-w-[90px] transition-all duration-300 ${totalDeposits >= 1 ? 'opacity-100 hover:scale-105 cursor-pointer drop-shadow-md' : 'opacity-40 grayscale'}`}>
+                  <div className="w-20 h-20 flex items-center justify-center mb-3">
+                    <img src="/badges/bronze.png" alt="Bronze Badge" className="w-full h-full object-contain" />
                   </div>
-                  <p className="text-[12px] font-semibold text-center text-on-surface-variant">Pemula Emas<br/>(Terkunci)</p>
+                  <p className={`text-[12px] font-bold text-center ${totalDeposits >= 1 ? 'text-[#B45309]' : 'text-on-surface-variant'}`}>
+                    Perunggu<br/>
+                    <span className={`text-[10px] ${totalDeposits >= 1 ? 'text-[#D97706]' : 'font-normal'}`}>
+                      {totalDeposits >= 1 ? 'Terbuka!' : '(1 Setoran)'}
+                    </span>
+                  </p>
                 </div>
                 
-                <div className="flex flex-col items-center min-w-[80px] opacity-50 grayscale">
-                  <div className="w-16 h-16 rounded-full bg-surface-container-highest text-on-surface-variant flex items-center justify-center mb-2 border border-outline-variant">
-                    <span className="material-symbols-outlined text-[32px]" style={{ fontVariationSettings: "'FILL' 1" }}>water_drop</span>
+                {/* Silver Badge */}
+                <div className={`flex flex-col items-center min-w-[90px] transition-all duration-300 ${totalDeposits >= 3 ? 'opacity-100 hover:scale-105 cursor-pointer drop-shadow-md' : 'opacity-40 grayscale'}`}>
+                  <div className="w-20 h-20 flex items-center justify-center mb-3">
+                    <img src="/badges/silver.png" alt="Silver Badge" className="w-full h-full object-contain" />
                   </div>
-                  <p className="text-[12px] font-semibold text-center text-on-surface-variant">Penjaga Air<br/>(Terkunci)</p>
+                  <p className={`text-[12px] font-bold text-center ${totalDeposits >= 3 ? 'text-[#475569]' : 'text-on-surface-variant'}`}>
+                    Perak<br/>
+                    <span className={`text-[10px] ${totalDeposits >= 3 ? 'text-[#64748B]' : 'font-normal'}`}>
+                      {totalDeposits >= 3 ? 'Terbuka!' : '(3 Setoran)'}
+                    </span>
+                  </p>
                 </div>
                 
-                <div className="flex flex-col items-center min-w-[80px] opacity-50 grayscale">
-                  <div className="w-16 h-16 rounded-full bg-surface-container-highest text-on-surface-variant flex items-center justify-center mb-2 border border-outline-variant">
-                    <span className="material-symbols-outlined text-[32px]">star</span>
+                {/* Gold Badge */}
+                <div className={`flex flex-col items-center min-w-[90px] transition-all duration-300 ${totalDeposits >= 5 ? 'opacity-100 hover:scale-105 cursor-pointer drop-shadow-md' : 'opacity-40 grayscale'}`}>
+                  <div className="w-20 h-20 flex items-center justify-center mb-3">
+                    <img src="/badges/gold.png" alt="Gold Badge" className="w-full h-full object-contain" />
                   </div>
-                  <p className="text-[12px] font-semibold text-center text-on-surface-variant">Pahlawan<br/>(Terkunci)</p>
+                  <p className={`text-[12px] font-bold text-center ${totalDeposits >= 5 ? 'text-[#D97706]' : 'text-on-surface-variant'}`}>
+                    Emas<br/>
+                    <span className={`text-[10px] ${totalDeposits >= 5 ? 'text-[#F59E0B]' : 'font-normal'}`}>
+                      {totalDeposits >= 5 ? 'Terbuka!' : '(5 Setoran)'}
+                    </span>
+                  </p>
                 </div>
 
               </div>

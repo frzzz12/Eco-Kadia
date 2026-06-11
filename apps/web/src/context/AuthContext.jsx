@@ -7,31 +7,60 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const { data: session, isPending } = useSession();
   const [profile, setProfile] = useState(null);
+  const [totalDeposits, setTotalDeposits] = useState(0);
   const [isLoadingProfile, setIsLoadingProfile] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+
+  const refetchNotifications = async () => {
+    try {
+      const res = await api.get('/notifications');
+      setNotifications(res.data);
+    } catch (err) {
+      console.error("Failed to fetch notifications:", err);
+    }
+  };
 
   useEffect(() => {
     if (session?.user) {
       setIsLoadingProfile(true);
-      api.get('/users/me')
-        .then(res => {
-          setProfile(res.data.profile);
-        })
-        .catch(err => console.error("Failed to load profile:", err))
-        .finally(() => setIsLoadingProfile(false));
+      Promise.all([
+        api.get('/users/me'),
+        api.get('/deposits'),
+        api.get('/notifications').catch(() => ({ data: [] }))
+      ])
+      .then(([profileRes, depositsRes, notifsRes]) => {
+        setProfile(profileRes.data.profile);
+        setTotalDeposits(depositsRes.data.length || 0);
+        setNotifications(notifsRes.data || []);
+      })
+      .catch(err => console.error("Failed to load profile:", err))
+      .finally(() => setIsLoadingProfile(false));
     } else {
       setProfile(null);
+      setTotalDeposits(0);
+      setNotifications([]);
     }
   }, [session?.user?.id]);
 
   const value = {
-    session,
-    user: session?.user,
+    user: session?.user || null,
+    session: session?.session || null,
     profile,
-    isPending: isPending,
+    totalDeposits,
+    notifications,
+    refetchNotifications,
+    isLoading: isPending || isLoadingProfile,
+    isAuthenticated: !!session?.user,
     refetchProfile: async () => {
       if (session?.user) {
-        const res = await api.get('/users/me');
-        setProfile(res.data.profile);
+        const [profileRes, depositsRes, notifsRes] = await Promise.all([
+          api.get('/users/me'),
+          api.get('/deposits'),
+          api.get('/notifications').catch(() => ({ data: [] }))
+        ]);
+        setProfile(profileRes.data.profile);
+        setTotalDeposits(depositsRes.data.length || 0);
+        setNotifications(notifsRes.data || []);
       }
     }
   };

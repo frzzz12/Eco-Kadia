@@ -2,12 +2,17 @@ import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import DashboardLayout from '../components/DashboardLayout';
+import api from '../lib/api';
 
 const Klasifikasi = () => {
   const [isScanning, setIsScanning] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
   const [scanResult, setScanResult] = useState(null);
+  const [imagePreview, setImagePreview] = useState(null);
   const [selectedCategoryDetail, setSelectedCategoryDetail] = useState(null);
   const videoRef = useRef(null);
+  const canvasRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -19,17 +24,13 @@ const Klasifikasi = () => {
 
   const startCamera = async () => {
     try {
+      setImagePreview(null);
+      setScanResult(null);
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
       }
       setIsScanning(true);
-      setScanResult(null);
-      
-      // Simulate an AI scan result after 3 seconds
-      setTimeout(() => {
-        setScanResult(true);
-      }, 3000);
     } catch (err) {
       console.error("Error accessing camera:", err);
       alert("Tidak dapat mengakses kamera. Pastikan perangkat memiliki kamera dan izin telah diberikan.");
@@ -41,7 +42,51 @@ const Klasifikasi = () => {
       videoRef.current.srcObject.getTracks().forEach(track => track.stop());
     }
     setIsScanning(false);
+  };
+
+  const processImage = async (base64Image) => {
+    setIsProcessing(true);
     setScanResult(null);
+    try {
+      const response = await api.post('/classify', { image: base64Image });
+      setScanResult(response.data);
+    } catch (err) {
+      console.error(err);
+      alert('Gagal mengklasifikasikan gambar. Silakan coba lagi.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const captureImage = async () => {
+    if (videoRef.current && canvasRef.current) {
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const base64Image = canvas.toDataURL('image/jpeg');
+      
+      setImagePreview(base64Image);
+      stopCamera();
+      await processImage(base64Image);
+    }
+  };
+
+  const handleFileUpload = async (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (isScanning) stopCamera();
+      
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const base64Image = reader.result;
+        setImagePreview(base64Image);
+        await processImage(base64Image);
+      };
+      reader.readAsDataURL(file);
+    }
   };
   return (
     <DashboardLayout activePage="klasifikasi">
@@ -66,17 +111,50 @@ const Klasifikasi = () => {
               <p className="font-body-md text-body-md text-on-surface-variant mb-xl">
                 Ragu masuk kategori mana? Gunakan kamera untuk memindai sampah secara instan dan dapatkan panduan pemilahan yang akurat.
               </p>
-              <button 
-                onClick={isScanning ? stopCamera : startCamera}
-                className={`text-on-primary font-label-md text-label-md py-4 px-6 rounded-xl shadow-md transition-colors active:scale-95 duration-200 flex items-center justify-center gap-sm mt-auto font-bold ${isScanning ? 'bg-error hover:bg-[#93000a] shadow-error/20' : 'bg-primary hover:bg-[#004d22] shadow-primary/20'}`}
-              >
-                <span className="material-symbols-outlined">{isScanning ? 'stop_circle' : 'photo_camera'}</span>
-                {isScanning ? 'Hentikan Scan' : 'Scan Sekarang'}
-              </button>
+              {isScanning ? (
+                <div className="flex flex-col gap-2 mt-auto">
+                  <button 
+                    onClick={captureImage}
+                    disabled={isProcessing}
+                    className="text-on-primary font-label-md text-label-md py-4 px-6 rounded-xl bg-primary hover:bg-[#004d22] shadow-md transition-colors active:scale-95 duration-200 flex items-center justify-center gap-sm font-bold disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined">camera</span>
+                    Ambil Foto
+                  </button>
+                  <button 
+                    onClick={stopCamera}
+                    disabled={isProcessing}
+                    className="text-error font-label-md text-label-md py-3 px-6 rounded-xl bg-error/10 hover:bg-error/20 transition-colors active:scale-95 duration-200 flex items-center justify-center gap-sm font-bold disabled:opacity-50"
+                  >
+                    Batal
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2 mt-auto">
+                  <button 
+                    onClick={startCamera}
+                    disabled={isProcessing}
+                    className="text-on-primary font-label-md text-label-md py-4 px-6 rounded-xl bg-primary hover:bg-[#004d22] shadow-md transition-colors active:scale-95 duration-200 flex items-center justify-center gap-sm font-bold disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined">photo_camera</span>
+                    Buka Kamera
+                  </button>
+                  <button 
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isProcessing}
+                    className="text-primary border-2 border-primary font-label-md text-label-md py-3 px-6 rounded-xl hover:bg-primary/5 transition-colors active:scale-95 duration-200 flex items-center justify-center gap-sm font-bold disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined">upload_file</span>
+                    Unggah Foto
+                  </button>
+                  <input type="file" accept="image/*" ref={fileInputRef} onChange={handleFileUpload} className="hidden" />
+                </div>
+              )}
             </div>
             
             <div className="relative md:w-[60%] min-h-[300px] md:min-h-[400px] bg-surface-container-high overflow-hidden">
               {/* Camera Feed or Simulated Background */}
+              <canvas ref={canvasRef} className="hidden" />
               {isScanning ? (
                 <video 
                   ref={videoRef}
@@ -85,38 +163,61 @@ const Klasifikasi = () => {
                   muted
                   className="absolute inset-0 w-full h-full object-cover bg-black"
                 />
+              ) : imagePreview ? (
+                <div className="absolute inset-0 bg-contain bg-center bg-no-repeat bg-black/90" style={{ backgroundImage: `url(${imagePreview})` }} />
               ) : (
                 <div 
                   className="absolute inset-0 bg-cover bg-center opacity-80 mix-blend-multiply transition-transform duration-700 hover:scale-105" 
                   style={{ backgroundImage: "url('https://lh3.googleusercontent.com/aida-public/AB6AXuBCiWteiUpFvwE5UfZ7JEn6e3cbcAEzPMs5DUYQPLVyqLWcRgFHpUvRpIxwopcQ2Wqi9vgp-TAiz_tOLdHIWEEW0XcJmgrYZcepQkU4ynMN_lYkqayAZRC7ZnBlLwCnF4ByZZD51f-K6c3lTRIihb1-CsZLOl05O2s8LO0TcVncxc3DqOwORyidqM37zXiVAqhl8lUmJYdNblJBRzlRnXXhW5XrUUoVxYPamfwoUV-z2MseyISPJRalEgIHcV54FrQ8tx8DJUKjPDk')" }}
                 ></div>
               )}
+
+              {/* Processing Overlay */}
+              {isProcessing && (
+                <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center z-20">
+                  <span className="material-symbols-outlined animate-spin text-primary text-5xl mb-4">progress_activity</span>
+                  <p className="text-white font-bold animate-pulse">AI sedang menganalisis...</p>
+                </div>
+              )}
               
               {/* Viewfinder Overlay */}
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none p-xl">
-                <div className="viewfinder w-full max-w-[250px] aspect-square relative">
-                  <div className="viewfinder-inner w-full h-full absolute inset-0"></div>
-                  {/* Scanning animation line */}
-                  <div className="absolute top-0 left-0 w-full h-1 bg-primary-fixed/80 shadow-[0_0_15px_rgba(127,252,151,0.8)] animate-[scan_3s_ease-in-out_infinite]"></div>
+              {isScanning && (
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none p-xl z-10">
+                  <div className="viewfinder w-full max-w-[250px] aspect-square relative">
+                    <div className="viewfinder-inner w-full h-full absolute inset-0"></div>
+                    <div className="absolute top-0 left-0 w-full h-1 bg-primary-fixed/80 shadow-[0_0_15px_rgba(127,252,151,0.8)] animate-[scan_3s_ease-in-out_infinite]"></div>
+                  </div>
                 </div>
-              </div>
+              )}
               
-              {/* Sample Result Overlay */}
-              {(!isScanning || scanResult) && (
-                <div className={`absolute bottom-md left-md right-md md:left-auto md:right-md md:w-80 bg-surface/85 backdrop-blur-md border border-white/40 rounded-2xl p-md shadow-lg transform opacity-95 transition-all duration-500 ${scanResult ? 'translate-y-0' : 'translate-y-0'}`}>
+              {/* AI Result Overlay */}
+              {scanResult && !isScanning && !isProcessing && (
+                <div className="absolute bottom-md left-md right-md md:left-auto md:right-md md:w-80 bg-surface/95 backdrop-blur-md border border-white/40 rounded-2xl p-md shadow-lg transform opacity-100 transition-all duration-500 z-20">
                   <div className="flex items-start gap-md">
-                    <div className="w-12 h-12 rounded-full bg-secondary-container/20 flex items-center justify-center text-secondary shrink-0">
-                      <span className="material-symbols-outlined icon-fill">water_bottle</span>
+                    <div className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${
+                      scanResult.category?.toLowerCase() === 'organik' ? 'bg-primary/20 text-primary' :
+                      scanResult.category?.toLowerCase() === 'anorganik' ? 'bg-secondary/20 text-secondary' :
+                      'bg-error/20 text-error'
+                    }`}>
+                      <span className="material-symbols-outlined icon-fill">
+                        {scanResult.category?.toLowerCase() === 'organik' ? 'compost' :
+                         scanResult.category?.toLowerCase() === 'anorganik' ? 'recycling' : 'warning'}
+                      </span>
                     </div>
                     <div className="w-full">
-                      <h3 className="font-label-md text-label-md text-on-surface font-bold">Botol Plastik PET</h3>
-                      <p className="font-body-md text-body-md text-on-surface-variant text-sm mt-1">Kategori: Anorganik</p>
+                      <h3 className="font-label-md text-label-md text-on-surface font-bold">{scanResult.name}</h3>
+                      <p className="font-body-md text-body-md text-on-surface-variant text-sm mt-1 capitalize">Kategori: {scanResult.category}</p>
                       <div className="flex items-center gap-sm mt-3 w-full">
                         <div className="h-1.5 flex-1 bg-surface-variant rounded-full overflow-hidden">
-                          <div className="h-full bg-primary w-[98%] rounded-full"></div>
+                          <div className="h-full bg-primary rounded-full transition-all duration-1000" style={{ width: `${scanResult.confidence}%` }}></div>
                         </div>
-                        <span className="font-label-sm text-[11px] text-primary shrink-0 font-bold">98% Akurat</span>
+                        <span className="font-label-sm text-[11px] text-primary shrink-0 font-bold">{scanResult.confidence}% Akurat</span>
                       </div>
+                      {scanResult.description && (
+                        <p className="text-[12px] text-on-surface-variant mt-3 leading-relaxed border-t border-outline-variant/20 pt-2">
+                          {scanResult.description}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>

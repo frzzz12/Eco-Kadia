@@ -178,16 +178,18 @@ const Peta = () => {
                     )}
                   </div>
 
-                  <button 
+                  <a 
+                    href={`https://www.google.com/maps/dir/?api=1&destination=${loc.lat},${loc.lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     onClick={() => {
-                      handleNavigate(loc);
                       setIsListOpen(false); // Close list on mobile after selecting
                     }}
                     className="w-full bg-surface-container border border-outline-variant/30 text-on-surface font-bold hover:bg-surface-container-high py-2.5 rounded-lg transition-colors flex items-center justify-center gap-2"
                   >
                     <span className="material-symbols-outlined text-[18px]">directions</span>
                     Navigasi
-                  </button>
+                  </a>
                 </motion.div>
               ))}
             </AnimatePresence>

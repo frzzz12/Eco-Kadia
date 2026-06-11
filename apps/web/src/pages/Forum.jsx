@@ -1,73 +1,18 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import DashboardLayout from '../components/DashboardLayout';
+import { useAuth } from '../context/AuthContext';
+import api from '../lib/api';
 
 const CATEGORIES = [
   'Semua Topik', 'Tips & Trik', 'Tanya Jawab', 'Event Komunitas', 'Daur Ulang Kreatif'
 ];
 
-const TRENDING_TOPICS = [
-  { id: 1, title: 'Kerja Bakti Masal Area Pasar Kadia Akhir Pekan Ini', replies: 120 },
-  { id: 2, title: 'Penukaran Poin Reward dengan Bibit Tanaman Buah', replies: 85 },
-  { id: 3, title: 'Lokasi Bank Sampah Terdekat yang Menerima Baterai Bekas?', replies: 54 },
-];
-
-const INITIAL_POSTS = [
-  {
-    id: 1,
-    author: 'Admin Kadia',
-    avatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuAV26vaEDtkinW9dMq3_HzLVRovNqdzenyhDcuN9iXzgQh5bz4p62jGNlJg7M2NG0it4W5ZvaU_pcoZSU0qRKPW4njVxoOamJkztFu1XQzzC2hW7tQvoeffPY5T3tf6emLW_T8EzFfx2cXtdx6uxcCmVbD_oo0_31K1mNowZs0EsIJxbj0lPuKtsmaRcKT3PkX0iAJSMYtL6yRgaygzZqEYjU1lnqtBk645d-HudJ7_YBQrgZpfu-7F3pWItekuFvZ4XePMgPHW6N4',
-    verified: true,
-    time: '2 jam yang lalu',
-    tag: 'Pengumuman',
-    isPinned: true,
-    title: 'Jadwal Pengambilan Sampah Organik Khusus RT 01-05 (Minggu Ini)',
-    content: 'Halo warga Kadia! Mengingatkan kembali untuk jadwal pengambilan sampah organik minggu ini akan ada penyesuaian jam karena perbaikan jalan utama. Mohon siapkan tempat sampah di depan rumah sebelum jam 06:00 pagi. Terima kasih atas kerjasamanya untuk lingkungan yang lebih bersih!',
-    likes: 42,
-    isLiked: false,
-    showComments: false,
-    comments: [
-      { id: 101, author: 'Budi Santoso', text: 'Baik min, terima kasih infonya.', time: '1 jam yang lalu' }
-    ]
-  },
-  {
-    id: 2,
-    author: 'Budi Santoso',
-    avatar: 'B', // Using initial
-    verified: false,
-    time: '5 jam yang lalu',
-    tag: 'Tips & Trik',
-    isPinned: false,
-    title: 'Cara Mengolah Minyak Jelantah Menjadi Sabun Cuci',
-    content: 'Saya baru saja mencoba tutorial dari EcoKadia untuk mengubah sisa minyak jelantah menjadi sabun cuci batangan. Ternyata prosesnya cukup mudah kalau kita takar soda apinya dengan pas. Ada yang sudah pernah coba? Saya mau tanya soal pewangi yang cocok untuk menghilangkan bau minyaknya.',
-    likes: 28,
-    isLiked: false,
-    showComments: false,
-    comments: [
-      { id: 201, author: 'Siti Aminah', text: 'Wah hebat pak Budi! Biasanya saya pakai ekstrak jeruk nipis atau sereh buat pewanginya.', time: '4 jam yang lalu' },
-      { id: 202, author: 'Rina Marlina', text: 'Minta resep takaran soda apinya dong pak?', time: '3 jam yang lalu' }
-    ]
-  },
-  {
-    id: 3,
-    author: 'Siti Aminah',
-    avatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBRzPpSs0VqJp-_t_Ct9siidP5pWz82NTJ9JY5pvSnDhcZXZOEKNvHgiv9UJY-zACZ1VeyT7_IHyg0MUgc2BP4TmdDo98IZb8xuwO0A81ZZnACCXnIh-_IrpnLNHM_f9qH4U-jqdW66kaemMYE3BB5W4F5diQTxTtce9ZIta407CXSzIFhyWvSyHdsEFLhQdxIsJmaX3C9N-4i9aTWnCpxu-8UZ56AAtdOaL6C-_v8mmmvnRCBQt3Rt8-lqm0p-_Oc3FCnFmMGia3Q',
-    verified: false,
-    time: 'Kemarin',
-    tag: 'Tanya Jawab',
-    isPinned: false,
-    title: 'Apakah kardus pizza berlumur minyak bisa didaur ulang?',
-    content: 'Seringkali setelah pesan makanan, kardusnya kotor kena minyak. Apakah bagian yang kotor itu harus digunting dulu sebelum disetor ke Bank Sampah, atau ditolak sama sekali ya? Mohon pencerahannya bapak/ibu sekalian.',
-    likes: 12,
-    isLiked: false,
-    showComments: false,
-    comments: []
-  }
-];
-
 const Forum = () => {
   const [activeCategory, setActiveCategory] = useState('Semua Topik');
-  const [posts, setPosts] = useState(INITIAL_POSTS);
+  const [posts, setPosts] = useState([]);
+  const [trending, setTrending] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [newCommentText, setNewCommentText] = useState('');
   const [activeCommentPostId, setActiveCommentPostId] = useState(null);
   
@@ -76,23 +21,48 @@ const Forum = () => {
   const [newPostTitle, setNewPostTitle] = useState('');
   const [newPostCategory, setNewPostCategory] = useState('');
   const [newPostContent, setNewPostContent] = useState('');
+  const { profile } = useAuth();
+
+  const fetchForum = async () => {
+    try {
+      const [postsRes, trendingRes] = await Promise.all([
+        api.get('/forum/posts'),
+        api.get('/forum/trending')
+      ]);
+      setPosts(postsRes.data);
+      setTrending(trendingRes.data);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchForum();
+  }, []);
 
   const filteredPosts = posts.filter(post => {
     if (activeCategory === 'Semua Topik') return true;
     return post.tag === activeCategory || (activeCategory === 'Pengumuman' && post.isPinned);
   });
 
-  const handleLike = (postId) => {
-    setPosts(prevPosts => prevPosts.map(post => {
-      if (post.id === postId) {
-        return {
-          ...post,
-          isLiked: !post.isLiked,
-          likes: post.isLiked ? post.likes - 1 : post.likes + 1
-        };
-      }
-      return post;
-    }));
+  const handleLike = async (postId) => {
+    try {
+      const res = await api.post(`/forum/posts/${postId}/like`);
+      setPosts(prevPosts => prevPosts.map(post => {
+        if (post.id === postId) {
+          return {
+            ...post,
+            isLiked: res.data.liked,
+            likes: res.data.liked ? post.likes + 1 : post.likes - 1
+          };
+        }
+        return post;
+      }));
+    } catch (err) {
+      console.error("Error liking post:", err);
+    }
   };
 
   const toggleComments = (postId) => {
@@ -106,51 +76,52 @@ const Forum = () => {
     }));
   };
 
-  const handleAddComment = (e, postId) => {
+  const handleAddComment = async (e, postId) => {
     e.preventDefault();
     if (!newCommentText.trim()) return;
 
-    setPosts(prevPosts => prevPosts.map(post => {
-      if (post.id === postId) {
-        const newComment = {
-          id: Date.now(),
-          author: 'Anda (User)',
-          text: newCommentText,
-          time: 'Baru saja'
-        };
-        return { ...post, comments: [...post.comments, newComment] };
-      }
-      return post;
-    }));
-    
-    setNewCommentText('');
+    try {
+      await api.post(`/forum/posts/${postId}/comments`, { content: newCommentText });
+      
+      setPosts(prevPosts => prevPosts.map(post => {
+        if (post.id === postId) {
+          const newComment = {
+            id: Date.now(),
+            author: profile?.name || 'Warga Kadia',
+            text: newCommentText,
+            time: 'Baru saja'
+          };
+          return { ...post, commentsCount: (post.commentsCount || 0) + 1, comments: [...(post.comments || []), newComment] };
+        }
+        return post;
+      }));
+      
+      setNewCommentText('');
+    } catch(err) {
+      console.error("Error adding comment", err);
+    }
   };
 
-  const handleCreatePost = (e) => {
+  const handleCreatePost = async (e) => {
     e.preventDefault();
     if (!newPostTitle.trim() || !newPostContent.trim() || !newPostCategory) return;
     
-    const newPost = {
-      id: Date.now(),
-      author: 'Anda (User)',
-      avatar: 'U', // Initial
-      verified: false,
-      time: 'Baru saja',
-      tag: newPostCategory,
-      isPinned: false,
-      title: newPostTitle,
-      content: newPostContent,
-      likes: 0,
-      isLiked: false,
-      showComments: false,
-      comments: []
-    };
-    
-    setPosts([newPost, ...posts]);
-    setIsComposeOpen(false);
-    setNewPostTitle('');
-    setNewPostCategory('');
-    setNewPostContent('');
+    try {
+      const res = await api.post('/forum/posts', {
+        title: newPostTitle,
+        content: newPostContent,
+        tag: newPostCategory
+      });
+      
+      fetchForum();
+      
+      setIsComposeOpen(false);
+      setNewPostTitle('');
+      setNewPostCategory('');
+      setNewPostContent('');
+    } catch(err) {
+      console.error("Error creating post", err);
+    }
   };
 
   return (
@@ -240,11 +211,11 @@ const Forum = () => {
                   <div className="p-6 md:p-8">
                     <div className="flex items-start gap-4 md:gap-6">
                       <div className="relative shrink-0">
-                        {post.avatar.length > 1 ? (
+                        {post.avatar?.length > 1 ? (
                           <img src={post.avatar} alt={post.author} className="w-14 h-14 rounded-full object-cover border-4 border-white shadow-sm" />
                         ) : (
                           <div className="w-14 h-14 rounded-full bg-gradient-to-br from-primary to-primary-container text-white flex items-center justify-center font-black text-[24px] border-4 border-white shadow-sm">
-                            {post.avatar}
+                            {post.author?.[0] || 'U'}
                           </div>
                         )}
                         {post.verified && (
@@ -261,7 +232,9 @@ const Forum = () => {
                             <span className="px-3 py-1 rounded-full bg-surface-container-high text-on-surface-variant text-[11px] uppercase font-bold tracking-wider">{post.tag}</span>
                           )}
                           <span className="hidden sm:block text-outline-variant">•</span>
-                          <span className="text-[13px] font-medium text-on-surface-variant">{post.time}</span>
+                          <span className="text-[13px] font-medium text-on-surface-variant">
+                            {post.time && post.time !== 'Baru saja' ? new Date(post.time).toLocaleDateString('id-ID', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : post.time || 'Beberapa saat yang lalu'}
+                          </span>
                         </div>
                         
                         <h3 className="text-[20px] md:text-[22px] font-black text-on-surface mb-3 leading-snug group-hover:text-primary transition-colors">
@@ -387,11 +360,11 @@ const Forum = () => {
               </div>
               
               <div className="p-4">
-                {TRENDING_TOPICS.map((topic, index) => (
+                {trending.map((topic, index) => (
                   <a 
                     key={topic.id} 
                     href="#"
-                    className={`block p-4 rounded-xl hover:bg-surface-container transition-all duration-300 group ${index !== TRENDING_TOPICS.length - 1 ? 'border-b border-outline-variant/10' : ''}`}
+                    className={`block p-4 rounded-xl hover:bg-surface-container transition-all duration-300 group ${index !== trending.length - 1 ? 'border-b border-outline-variant/10' : ''}`}
                   >
                     <div className="flex gap-4 items-start">
                       <div className="font-black text-[24px] text-outline-variant/50 group-hover:text-primary/30 transition-colors">
@@ -403,7 +376,7 @@ const Forum = () => {
                         </h4>
                         <div className="flex items-center gap-1.5 text-on-surface-variant/80 text-[13px] font-medium">
                           <span className="material-symbols-outlined text-[16px]">forum</span>
-                          {topic.replies} balasan
+                          {topic.replies || 0} balasan
                         </div>
                       </div>
                     </div>

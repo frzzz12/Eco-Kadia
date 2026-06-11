@@ -1,38 +1,135 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import DashboardLayout from '../components/DashboardLayout';
 import { useAuth } from '../context/AuthContext';
 import api from '../lib/api';
 
-const Dashboard = () => {
+  const Dashboard = () => {
+  const navigate = useNavigate();
   const { user, profile, refetchProfile } = useAuth();
   const [totalWeight, setTotalWeight] = useState(0);
+  const [recentDeposits, setRecentDeposits] = useState([]);
+  const [weeklyHeights, setWeeklyHeights] = useState([0, 0, 0, 0, 0, 0, 0]);
+  const [weeklyTotal, setWeeklyTotal] = useState(0);
+  const [monthlyWeight, setMonthlyWeight] = useState(0);
+  const [leaderboardRank, setLeaderboardRank] = useState(null);
   const [isSetorModalOpen, setIsSetorModalOpen] = useState(false);
   const [isPanduanModalOpen, setIsPanduanModalOpen] = useState(false);
+  const [isCalendarModalOpen, setIsCalendarModalOpen] = useState(false);
+  const [selectedDate, setSelectedDate] = useState(null);
   
+  const pickupSchedules = {};
+  for (let i = 2; i <= 30; i += 2) {
+    pickupSchedules[i] = { pagi: 'Semua Kategori Organik & Kertas', sore: 'Plastik, Kaca, & B3' };
+  }
+  
+  const currentMonthDays = Array.from({ length: 30 }, (_, i) => i + 1);
+
   const [categories, setCategories] = useState([]);
-  const [depositForm, setDepositForm] = useState({ categoryId: '', weightKg: '', method: 'dropoff' });
+  const [depositForm, setDepositForm] = useState({ categoryId: '', weightKg: '', method: 'dropoff', pickupDate: null, pickupTime: 'Pagi' });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
   const [activePickup, setActivePickup] = useState(null);
 
+  const points = profile?.totalPoints || 0;
+  
+  let currentTier = 'Warga';
+  let nextTierPoints = 1000;
+  let progressPercentage = (points / 1000) * 100;
+  
+  if (points >= 10000) {
+    currentTier = 'Emas';
+    nextTierPoints = points;
+    progressPercentage = 100;
+  } else if (points >= 5000) {
+    currentTier = 'Perak';
+    nextTierPoints = 10000;
+    progressPercentage = ((points - 5000) / 5000) * 100;
+  } else if (points >= 1000) {
+    currentTier = 'Perunggu';
+    nextTierPoints = 5000;
+    progressPercentage = ((points - 1000) / 4000) * 100;
+  }
+
   const fetchDeposits = () => {
     api.get('/deposits')
       .then(res => {
-        const weight = res.data.reduce((acc, curr) => acc + Number(curr.totalWeight || 0), 0);
+        const deposits = res.data;
+        const weight = deposits.reduce((acc, curr) => acc + Number(curr.totalWeight || 0), 0);
         setTotalWeight(weight);
+        
+        // Sort deposits by descending date and take top 4
+        const sorted = [...deposits].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        setRecentDeposits(sorted.slice(0, 4));
+
+        // Calculate Weekly Stats (last 7 days mapping to Mon-Sun)
+        const now = new Date();
+        const currentDay = now.getDay(); // 0 is Sunday, 1 is Monday
+        const mondayOffset = currentDay === 0 ? -6 : 1 - currentDay;
+        const monday = new Date(now);
+        monday.setDate(now.getDate() + mondayOffset);
+        monday.setHours(0,0,0,0);
+        
+        const weeklyData = [0, 0, 0, 0, 0, 0, 0];
+        let weekTotal = 0;
+        
+        const currentMonth = now.getMonth();
+        const currentYear = now.getFullYear();
+        let mTotal = 0;
+
+        deposits.forEach(d => {
+          const dDate = new Date(d.createdAt);
+          if (dDate >= monday) {
+            const dayIdx = dDate.getDay() === 0 ? 6 : dDate.getDay() - 1;
+            const w = Number(d.totalWeight || 0);
+            weeklyData[dayIdx] += w;
+            weekTotal += w;
+          }
+          if (dDate.getMonth() === currentMonth && dDate.getFullYear() === currentYear) {
+            mTotal += Number(d.totalWeight || 0);
+          }
+        });
+        
+        const maxW = Math.max(...weeklyData, 10);
+        const heights = weeklyData.map(w => (w / maxW) * 100);
+        
+        setWeeklyHeights(heights);
+        setWeeklyTotal(weekTotal);
+        setMonthlyWeight(mTotal);
+      })
+      .catch(err => console.error(err));
+
+    api.get('/users/leaderboard')
+      .then(res => {
+        const lb = res.data;
+        const myIndex = lb.findIndex(u => u.id === user.id);
+        if (myIndex !== -1) {
+          setLeaderboardRank({ rank: myIndex + 1, total: lb.length });
+        } else {
+          setLeaderboardRank(null);
+        }
       })
       .catch(err => console.error(err));
   };
 
   useEffect(() => {
+    let intervalId;
     if (user) {
       fetchDeposits();
       api.get('/deposits/categories')
         .then(res => setCategories(res.data))
         .catch(err => console.error("Gagal memuat kategori", err));
+
+      intervalId = setInterval(() => {
+        fetchDeposits();
+        if (typeof refetchProfile === 'function') refetchProfile();
+      }, 5000);
     }
-  }, [user]);
+    return () => {
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [user, refetchProfile]);
 
   const showToast = (message, type = 'success') => {
     setToast({ show: true, message, type });
@@ -57,8 +154,12 @@ const Dashboard = () => {
       };
       
       if (depositForm.method === 'pickup') {
-         payload.pickupDate = new Date().toISOString();
-         payload.pickupTime = "Segera"; 
+         if (depositForm.pickupDate) {
+           payload.pickupDate = `2026-06-${depositForm.pickupDate.toString().padStart(2, '0')}`;
+         } else {
+           payload.pickupDate = new Date().toISOString();
+         }
+         payload.pickupTime = depositForm.pickupTime === 'Pagi' ? 'Pagi (08:00 - 10:00)' : 'Sore (15:00 - 17:00)'; 
          payload.pickupAddress = profile?.address || "Alamat belum diatur";
       }
 
@@ -66,7 +167,7 @@ const Dashboard = () => {
       
       showToast('Setoran berhasil dicatat! Terima kasih.');
       setIsSetorModalOpen(false);
-      setDepositForm({ categoryId: '', weightKg: '', method: 'dropoff' });
+      setDepositForm({ categoryId: '', weightKg: '', method: 'dropoff', pickupDate: null, pickupTime: 'Pagi' });
       
       fetchDeposits(); 
       await refetchProfile(); 
@@ -181,14 +282,14 @@ const Dashboard = () => {
             </div>
             <h3 className="text-label-md font-label-md opacity-90 mb-4 md:mb-lg relative z-10 font-bold">Dampak Anda Bulan Ini</h3>
             <div className="flex items-end gap-sm mb-sm relative z-10">
-              <span className="text-[40px] md:text-display-lg font-display-lg font-extrabold leading-none">{totalWeight.toFixed(1)}</span>
+              <span className="text-[40px] md:text-display-lg font-display-lg font-extrabold leading-none">{monthlyWeight.toFixed(1)}</span>
               <span className="text-headline-sm font-headline-sm mb-1 font-bold">kg</span>
             </div>
             <p className="text-body-md font-body-md opacity-90 mb-4 md:mb-md relative z-10">Sampah berhasil didaur ulang</p>
             <div className="w-full bg-black/20 rounded-full h-2 mt-auto relative z-10">
-              <div className="bg-white rounded-full h-2 w-[0%]"></div>
+              <div className="bg-white rounded-full h-2 transition-all duration-1000" style={{ width: `${Math.min(100, Math.max(0, (monthlyWeight / 50) * 100))}%` }}></div>
             </div>
-            <p className="text-label-sm font-label-sm mt-2 opacity-80 relative z-10">0% dari target bulanan</p>
+            <p className="text-label-sm font-label-sm mt-2 opacity-80 relative z-10">{Math.round(Math.min(100, Math.max(0, (monthlyWeight / 50) * 100)))}% dari target bulanan (50kg)</p>
           </div>
 
           {/* Jadwal Jemput Sampah */}
@@ -204,13 +305,20 @@ const Dashboard = () => {
             </div>
             <h4 className="text-[24px] font-extrabold text-[#713F12] leading-tight mb-1">Besok, 08:00</h4>
             <p className="text-[#A16207] font-medium mb-5">Truk Sampah Organik</p>
-            <button className="text-[14px] font-bold text-[#854D0E] bg-[#FEF08A] hover:bg-[#FDE047] px-4 py-2.5 rounded-xl transition-colors w-full shadow-sm active:scale-95">
-              Siapkan Sampah Anda
+            <button 
+              onClick={() => setIsCalendarModalOpen(true)}
+              className="text-[14px] font-bold text-[#854D0E] bg-[#FEF08A] hover:bg-[#FDE047] px-4 py-2.5 rounded-xl transition-colors w-full shadow-sm active:scale-95 flex items-center justify-center gap-2"
+            >
+              <span className="material-symbols-outlined text-[18px]">calendar_month</span>
+              Lihat Kalender Jemput
             </button>
           </div>
 
           {/* Reward Progress Card */}
-          <div className="col-span-1 md:col-span-4 bg-surface-container-lowest rounded-[24px] shadow-[0_4px_20px_-2px_rgba(22,163,74,0.08)] p-5 md:p-lg hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between border border-outline-variant/10">
+          <div 
+            onClick={() => navigate('/reward')}
+            className="col-span-1 md:col-span-4 bg-surface-container-lowest rounded-[24px] shadow-[0_4px_20px_-2px_rgba(22,163,74,0.08)] p-5 md:p-lg hover:-translate-y-1 transition-all duration-300 cursor-pointer flex flex-col justify-between border border-outline-variant/10"
+          >
             <div>
               <div className="flex justify-between items-start mb-4">
                 <h3 className="text-headline-sm font-headline-sm font-bold text-on-surface">Poin Reward</h3>
@@ -228,18 +336,23 @@ const Dashboard = () => {
                   <div className="w-8 h-8 rounded-lg bg-surface flex items-center justify-center text-primary shadow-sm">
                     <span className="material-symbols-outlined text-sm">military_tech</span>
                   </div>
-                  <span className="text-label-md font-label-md text-on-surface font-bold">Tier Emas</span>
+                  <span className="text-label-md font-label-md text-on-surface font-bold">Tier {currentTier}</span>
                 </div>
-                <span className="text-label-sm font-label-sm text-outline font-bold">5.000 pts</span>
+                <span className="text-label-sm font-label-sm text-outline font-bold">
+                  {profile?.totalPoints >= 10000 ? 'Max Tier' : `${(nextTierPoints - profile?.totalPoints).toLocaleString('id-ID')} pts`}
+                </span>
               </div>
               <div className="w-full bg-surface-container-highest rounded-full h-2 overflow-hidden">
-                <div className="bg-secondary rounded-full h-2 w-[0%]"></div>
+                <div className="bg-secondary rounded-full h-2 transition-all duration-1000" style={{ width: `${progressPercentage}%` }}></div>
               </div>
             </div>
           </div>
 
           {/* Leaderboard Card */}
-          <div className="col-span-1 md:col-span-4 bg-gradient-to-br from-[#F8FAFC] to-[#EFF6FF] border border-[#BFDBFE] rounded-[24px] p-5 md:p-lg relative overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
+          <div 
+            onClick={() => navigate('/leaderboard')}
+            className="col-span-1 md:col-span-4 bg-gradient-to-br from-[#F8FAFC] to-[#EFF6FF] border border-[#BFDBFE] rounded-[24px] p-5 md:p-lg relative overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col justify-between hover:-translate-y-1 cursor-pointer"
+          >
             <div className="absolute right-0 top-1/2 -translate-y-1/2 opacity-5 pointer-events-none">
               <span className="material-symbols-outlined text-[150px]">social_leaderboard</span>
             </div>
@@ -252,14 +365,27 @@ const Dashboard = () => {
                 <span className="text-[12px] font-bold bg-[#DBEAFE] text-[#1D4ED8] px-2 py-1 rounded-md border border-[#BFDBFE]">Kadia</span>
               </div>
               <div className="flex items-end gap-2 mb-2 relative z-10">
-                <span className="text-[48px] font-black text-[#1E40AF] leading-none tracking-tighter">-</span>
-                <span className="text-[14px] font-bold text-[#3B82F6] mb-1.5 px-2 py-0.5 bg-[#DBEAFE] rounded-full">Belum Masuk</span>
+                {leaderboardRank ? (
+                  <>
+                    <span className="text-[48px] font-black text-[#1E40AF] leading-none tracking-tighter">#{leaderboardRank.rank}</span>
+                    <span className="text-[14px] font-bold text-[#3B82F6] mb-1.5 px-2 py-0.5 bg-[#DBEAFE] rounded-full">
+                      {leaderboardRank.rank <= 3 ? 'Top 3 🔥' : `Top 10`}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-[48px] font-black text-[#1E40AF] leading-none tracking-tighter">-</span>
+                    <span className="text-[14px] font-bold text-[#3B82F6] mb-1.5 px-2 py-0.5 bg-[#DBEAFE] rounded-full">Belum Masuk (Top 10)</span>
+                  </>
+                )}
               </div>
             </div>
             <div className="relative z-10">
-              <p className="text-[13px] text-[#475569] mb-3 leading-snug">Ayo kumpulkan setoran untuk masuk ke papan peringkat bulan ini!</p>
+              <p className="text-[13px] text-[#475569] mb-3 leading-snug">
+                {leaderboardRank ? `Keren! Anda berada di peringkat ${leaderboardRank.rank}. Terus tingkatkan setoran bulan ini!` : 'Ayo kumpulkan setoran untuk masuk ke daftar Top 10 bulan ini!'}
+              </p>
               <div className="w-full bg-[#DBEAFE] h-2 rounded-full overflow-hidden shadow-inner">
-                 <div className="h-full bg-gradient-to-r from-[#3B82F6] to-[#1D4ED8] rounded-full w-[0%]"></div>
+                 <div className="h-full bg-gradient-to-r from-[#3B82F6] to-[#1D4ED8] rounded-full transition-all duration-1000" style={{ width: leaderboardRank ? `${Math.max(10, 100 - (leaderboardRank.rank * 10))}%` : '0%' }}></div>
               </div>
             </div>
           </div>
@@ -268,13 +394,42 @@ const Dashboard = () => {
           <div className="col-span-1 md:col-span-8 bg-surface-container-lowest rounded-[24px] shadow-[0_4px_20px_-2px_rgba(22,163,74,0.08)] p-5 md:p-lg border border-outline-variant/10">
             <div className="flex justify-between items-center mb-lg">
               <h3 className="text-headline-sm font-headline-sm font-bold text-on-surface">Aktivitas Terakhir</h3>
-              <button className="text-primary text-label-md font-label-md hover:underline font-bold">Lihat Riwayat</button>
+              <button onClick={() => navigate('/riwayat')} className="text-primary text-label-md font-label-md hover:underline font-bold">Lihat Riwayat</button>
             </div>
-            <div className="flex flex-col gap-sm items-center justify-center py-8 text-center">
-              <span className="material-symbols-outlined text-[48px] text-on-surface-variant/30 mb-2">history</span>
-              <p className="text-body-md font-medium text-on-surface-variant">Belum ada aktivitas setoran.</p>
-              <p className="text-body-sm text-on-surface-variant/70">Mulai pilah dan setor sampah pertamamu!</p>
-            </div>
+            
+            {recentDeposits.length > 0 ? (
+              <div className="flex flex-col gap-4">
+                {recentDeposits.map((deposit) => (
+                  <div key={deposit.id} className="flex items-center gap-4 p-4 rounded-2xl bg-surface-variant/30 hover:bg-surface-variant/50 transition-colors">
+                    <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[24px]">
+                        {deposit.method === 'pickup' ? 'local_shipping' : 'location_on'}
+                      </span>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="text-[16px] font-bold text-on-surface truncate">
+                        {deposit.category?.name || 'Kategori Umum'}
+                      </h4>
+                      <p className="text-[14px] text-on-surface-variant font-medium mt-0.5">
+                        {deposit.method === 'pickup' ? 'Penjemputan' : 'Drop-off'} • {deposit.totalWeight} Kg
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-[16px] font-bold text-primary">+{deposit.pointsEarned} Poin</div>
+                      <div className="text-[13px] text-on-surface-variant mt-0.5">
+                        {new Date(deposit.createdAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-sm items-center justify-center py-8 text-center">
+                <span className="material-symbols-outlined text-[48px] text-on-surface-variant/30 mb-2">history</span>
+                <p className="text-body-md font-medium text-on-surface-variant">Belum ada aktivitas setoran.</p>
+                <p className="text-body-sm text-on-surface-variant/70">Mulai pilah dan setor sampah pertamamu!</p>
+              </div>
+            )}
           </div>
 
           {/* Statistik Mingguan */}
@@ -290,8 +445,8 @@ const Dashboard = () => {
             </div>
             
             <div className="flex items-end justify-between h-36 mt-6 gap-2 border-b border-outline-variant/20 pb-2">
-              {/* Mock Bar Chart */}
-              {[0, 0, 0, 0, 0, 0, 0].map((height, i) => (
+              {/* Dynamic Bar Chart */}
+              {weeklyHeights.map((height, i) => (
                 <div key={i} className="w-full flex flex-col items-center gap-2 group cursor-pointer h-full justify-end">
                   <div className="w-full bg-surface-container-low rounded-t-lg h-[90%] relative overflow-hidden flex items-end">
                     <div className="w-full bg-primary/30 group-hover:bg-primary transition-colors rounded-t-lg shadow-sm relative" style={{ height: `${height}%` }}>
@@ -304,7 +459,7 @@ const Dashboard = () => {
             </div>
             <div className="flex items-center gap-2 mt-4 text-[13px] font-medium text-on-surface-variant">
               <span className="w-2 h-2 rounded-full bg-primary"></span>
-              Total setoran minggu ini: <strong className="text-on-surface ml-auto">0 Kg</strong>
+              Total setoran minggu ini: <strong className="text-on-surface ml-auto">{weeklyTotal} Kg</strong>
             </div>
           </div>
         </div>
@@ -395,6 +550,31 @@ const Dashboard = () => {
                     </label>
                   </div>
                 </div>
+
+                {depositForm.method === 'pickup' && (
+                  <div className="animate-in fade-in zoom-in-95 duration-200 bg-surface-container-low p-3 rounded-xl border border-primary/20">
+                    <label className="block text-[13px] font-bold text-on-surface mb-2">Pilih Jam Penjemputan</label>
+                    <div className="grid grid-cols-2 gap-2">
+                       <label className={`flex items-center gap-2 p-2.5 border rounded-xl cursor-pointer transition-colors ${depositForm.pickupTime === 'Pagi' ? 'border-[#166534] bg-[#F0FDF4] text-[#166534]' : 'border-outline-variant bg-white hover:bg-surface-container'}`}>
+                         <input type="radio" name="waktu" value="Pagi" checked={depositForm.pickupTime === 'Pagi'} onChange={(e) => setDepositForm({...depositForm, pickupTime: 'Pagi'})} className="hidden" />
+                         <span className="text-[18px]">🌅</span>
+                         <div className="flex flex-col">
+                           <span className="text-[13px] font-bold leading-tight">Pagi Hari</span>
+                           <span className="text-[10px] font-medium opacity-80">08:00 - 10:00</span>
+                         </div>
+                       </label>
+                       <label className={`flex items-center gap-2 p-2.5 border rounded-xl cursor-pointer transition-colors ${depositForm.pickupTime === 'Sore' ? 'border-[#C2410C] bg-[#FFF7ED] text-[#C2410C]' : 'border-outline-variant bg-white hover:bg-surface-container'}`}>
+                         <input type="radio" name="waktu" value="Sore" checked={depositForm.pickupTime === 'Sore'} onChange={(e) => setDepositForm({...depositForm, pickupTime: 'Sore'})} className="hidden" />
+                         <span className="text-[18px]">🌇</span>
+                         <div className="flex flex-col">
+                           <span className="text-[13px] font-bold leading-tight">Sore Hari</span>
+                           <span className="text-[10px] font-medium opacity-80">15:00 - 17:00</span>
+                         </div>
+                       </label>
+                    </div>
+                  </div>
+                )}
+
                 <div className="pt-4 mt-2 border-t border-outline-variant/30">
                   <button 
                     type="submit" 
@@ -546,6 +726,123 @@ const Dashboard = () => {
         )}
       </AnimatePresence>
 
+      {/* Calendar Modal */}
+      <AnimatePresence>
+        {isCalendarModalOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ opacity: 0 }} 
+              animate={{ opacity: 1 }} 
+              exit={{ opacity: 0 }} 
+              className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+              onClick={() => setIsCalendarModalOpen(false)}
+            />
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="bg-surface-container-lowest rounded-[32px] p-0 w-full max-w-[480px] shadow-2xl relative z-10 border border-outline-variant/30 overflow-hidden flex flex-col max-h-[85vh]"
+            >
+              {/* Header */}
+              <div className="bg-[#FEF08A] p-5 md:p-6 relative overflow-hidden shrink-0 border-b border-[#FDE047]">
+                <div className="absolute right-0 top-0 opacity-10 pointer-events-none">
+                  <span className="material-symbols-outlined text-[120px] -mt-8 -mr-8 text-[#854D0E]">calendar_month</span>
+                </div>
+                <div className="flex justify-between items-start relative z-10">
+                  <div>
+                    <h2 className="text-[24px] font-black mb-0.5 tracking-tight text-[#713F12]">Jadwal Jemput</h2>
+                    <p className="text-[#A16207] font-bold text-[14px]">Juni 2026</p>
+                  </div>
+                  <button onClick={() => setIsCalendarModalOpen(false)} className="text-[#854D0E] hover:bg-[#FDE047] transition-colors w-8 h-8 rounded-full flex items-center justify-center">
+                    <span className="material-symbols-outlined">close</span>
+                  </button>
+                </div>
+              </div>
+              
+              <div className="p-5 overflow-y-auto custom-scrollbar">
+                {/* Calendar Grid */}
+                <div className="grid grid-cols-7 gap-1.5 mb-5">
+                  {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map(day => (
+                    <div key={day} className="text-center text-[12px] font-bold text-on-surface-variant mb-1">{day}</div>
+                  ))}
+                  
+                  {currentMonthDays.map(day => {
+                    const hasSchedule = !!pickupSchedules[day];
+                    const isSelected = selectedDate === day;
+                    return (
+                      <button 
+                        key={day}
+                        onClick={() => setSelectedDate(day)}
+                        className={`aspect-square rounded-2xl flex flex-col items-center justify-center relative transition-all border-2 
+                          ${isSelected ? 'border-primary bg-primary/10' : 'border-transparent hover:bg-surface-container'}
+                          ${hasSchedule ? 'font-bold text-on-surface' : 'text-on-surface-variant font-medium'}
+                        `}
+                      >
+                        <span className="text-[16px]">{day}</span>
+                        {hasSchedule && (
+                          <div className={`w-1.5 h-1.5 rounded-full mt-1 ${isSelected ? 'bg-primary' : 'bg-[#EAB308]'}`}></div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Selected Date Details */}
+                {selectedDate ? (
+                  pickupSchedules[selectedDate] ? (
+                    <div className="bg-surface-bright rounded-[20px] p-4 border border-outline-variant/30 animate-in fade-in slide-in-from-bottom-2 mt-2">
+                      <h3 className="text-[14px] font-bold text-on-surface mb-3 flex items-center gap-2">
+                        <span className="material-symbols-outlined text-primary text-[18px]">event_available</span>
+                        Jadwal: {selectedDate} Juni
+                      </h3>
+                      <div className="space-y-2.5 mb-4">
+                        {pickupSchedules[selectedDate].pagi && (
+                          <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0]">
+                            <span className="text-[20px]">🌅</span>
+                            <div>
+                              <p className="text-[11px] font-extrabold text-[#166534] uppercase tracking-wider mb-0.5">Pagi (08:00 - 10:00)</p>
+                              <p className="text-[13px] font-bold text-on-surface leading-tight">{pickupSchedules[selectedDate].pagi}</p>
+                            </div>
+                          </div>
+                        )}
+                        {pickupSchedules[selectedDate].sore && (
+                          <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#FFF7ED] border border-[#FFEDD5]">
+                            <span className="text-[20px]">🌇</span>
+                            <div>
+                              <p className="text-[11px] font-extrabold text-[#C2410C] uppercase tracking-wider mb-0.5">Sore (15:00 - 17:00)</p>
+                              <p className="text-[13px] font-bold text-on-surface leading-tight">{pickupSchedules[selectedDate].sore}</p>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                      <button 
+                        onClick={() => {
+                          setIsCalendarModalOpen(false);
+                          setDepositForm({ ...depositForm, method: 'pickup', pickupDate: selectedDate, pickupTime: 'Pagi' });
+                          setIsSetorModalOpen(true);
+                        }}
+                        className="w-full bg-primary text-white font-bold py-3 rounded-xl hover:bg-[#004d22] transition-colors shadow-md flex items-center justify-center gap-2 active:scale-95 text-[14px]"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">add_circle</span> Daftarkan Tanggal Ini
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="bg-surface-container-lowest rounded-[20px] p-5 border border-outline-variant/20 text-center animate-in fade-in slide-in-from-bottom-2 mt-2">
+                      <span className="material-symbols-outlined text-[40px] text-outline-variant mb-1">event_busy</span>
+                      <p className="text-[14px] font-bold text-on-surface mb-0.5">Tidak ada penjemputan</p>
+                      <p className="text-[13px] text-on-surface-variant leading-snug">Tidak ada jadwal truk penjemput untuk tanggal {selectedDate}.</p>
+                    </div>
+                  )
+                ) : (
+                  <div className="text-center py-3 opacity-50">
+                    <p className="text-[13px] font-medium">Klik pada salah satu tanggal untuk melihat jadwal.</p>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </DashboardLayout>
   );
 };

@@ -1,4 +1,5 @@
 import { pgTable, uuid, text, varchar, integer, boolean, timestamp } from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
 import { user } from "./auth";
 
 export const rewards = pgTable("rewards", {
@@ -23,3 +24,14 @@ export const rewardRedemptions = pgTable("reward_redemptions", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow()
 });
+
+export const rewardRedemptionsRelations = relations(rewardRedemptions, ({ one }) => ({
+  user: one(user, {
+    fields: [rewardRedemptions.userId],
+    references: [user.id]
+  }),
+  reward: one(rewards, {
+    fields: [rewardRedemptions.rewardId],
+    references: [rewards.id]
+  })
+}));

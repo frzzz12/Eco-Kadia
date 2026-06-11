@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { DepositService } from '../services/deposit.service.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
 import { db } from '../db/index.js';
 
 const router = Router();
@@ -32,6 +32,25 @@ router.get('/', requireAuth, async (req, res) => {
   }
 });
 
+router.get('/all-pending', requireAuth, async (req, res) => {
+  try {
+    const deposits = await DepositService.listAllPending();
+    res.json(deposits);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /deposits/completed-today — laporan petugas hari ini
+router.get('/completed-today', requireAuth, requireRole('petugas', 'admin'), async (req, res) => {
+  try {
+    const data = await DepositService.getCompletedToday();
+    res.json(data);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.get('/:id', requireAuth, async (req, res) => {
   try {
     const deposit = await DepositService.getById((req as any).user.id, req.params.id);
@@ -42,4 +61,14 @@ router.get('/:id', requireAuth, async (req, res) => {
   }
 });
 
+router.post('/:id/complete', requireAuth, requireRole('petugas', 'admin'), async (req, res) => {
+  try {
+    const deposit = await DepositService.complete(req.params.id);
+    res.json(deposit);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 export const depositRouter = router;
+

@@ -1,4 +1,5 @@
 import { pgTable, uuid, text, varchar, numeric, timestamp } from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
 import { user } from "./auth";
 
 export const reports = pgTable("reports", {
@@ -14,3 +15,10 @@ export const reports = pgTable("reports", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow()
 });
+
+export const reportsRelations = relations(reports, ({ one }) => ({
+  user: one(user, {
+    fields: [reports.userId],
+    references: [user.id]
+  })
+}));

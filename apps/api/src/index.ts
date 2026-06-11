@@ -1,6 +1,10 @@
 import express from 'express';
 import cors from 'cors';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { env } from './env.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Import Routes
 import { authRouter } from './routes/auth.routes.js';
@@ -14,6 +18,10 @@ import { locationRouter } from './routes/location.routes.js';
 import { leaderboardRouter } from './routes/leaderboard.routes.js';
 import { articleRouter } from './routes/article.routes.js';
 import { chatbotRouter } from './routes/chatbot.routes.js';
+import { notificationRouter } from './routes/notification.routes.js';
+import { categoryRouter } from './routes/category.routes.js';
+import classifyRouter from './routes/classify.routes.js';
+import adminRouter from './routes/admin.routes.js';
 
 const app = express();
 
@@ -29,8 +37,11 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+// Serve uploaded product images as static files
+app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
 // Mount Routes
 app.use('/api/auth', authRouter);
@@ -44,6 +55,10 @@ app.use('/api/locations', locationRouter);
 app.use('/api/leaderboard', leaderboardRouter);
 app.use('/api/articles', articleRouter);
 app.use('/api/chatbot', chatbotRouter);
+app.use('/api/notifications', notificationRouter);
+app.use('/api/categories', categoryRouter);
+app.use('/api/classify', classifyRouter);
+app.use('/api/admin', adminRouter);
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', time: new Date().toISOString() });

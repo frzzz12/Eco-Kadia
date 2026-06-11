@@ -1,4 +1,5 @@
 import { pgTable, uuid, text, varchar, integer, numeric, timestamp, date } from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
 import { user } from "./auth";
 import { wasteCategories } from "./waste";
 
@@ -27,3 +28,22 @@ export const depositItems = pgTable("deposit_items", {
   pointsEarned: integer("points_earned").notNull(),
   createdAt: timestamp("created_at").defaultNow()
 });
+
+export const depositsRelations = relations(deposits, ({ one, many }) => ({
+  user: one(user, {
+    fields: [deposits.userId],
+    references: [user.id]
+  }),
+  items: many(depositItems)
+}));
+
+export const depositItemsRelations = relations(depositItems, ({ one }) => ({
+  deposit: one(deposits, {
+    fields: [depositItems.depositId],
+    references: [deposits.id]
+  }),
+  category: one(wasteCategories, {
+    fields: [depositItems.categoryId],
+    references: [wasteCategories.id]
+  })
+}));

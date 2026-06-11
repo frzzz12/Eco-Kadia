@@ -26,3 +26,14 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
         res.status(500).json({ error: "Internal Server Error during authentication" });
     }
 };
+
+/** Restrict route to specific roles. Must be used AFTER requireAuth. */
+export const requireRole = (...roles: string[]) => {
+    return (req: Request, res: Response, next: NextFunction) => {
+        const userRole = (req as any).user?.role;
+        if (!userRole || !roles.includes(userRole)) {
+            return res.status(403).json({ error: `Forbidden: requires role ${roles.join(' or ')}` });
+        }
+        next();
+    };
+};

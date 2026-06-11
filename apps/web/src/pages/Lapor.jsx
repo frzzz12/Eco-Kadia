@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import DashboardLayout from '../components/DashboardLayout';
+import api from '../lib/api';
 
 const Lapor = () => {
   const [activeCategory, setActiveCategory] = useState('Tumpukan Liar');
@@ -21,20 +22,32 @@ const Lapor = () => {
     'Lainnya'
   ];
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (photos.length === 0) {
       alert("Harap unggah setidaknya 1 foto bukti.");
       return;
     }
     setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
+    try {
+      await api.post('/reports', {
+        category: activeCategory,
+        description,
+        location,
+        latitude: -3.9788, // Default Kendari lat
+        longitude: 122.5149, // Default Kendari lng
+        photos: photos
+      });
       setShowSuccess(true);
       setPhotos([]);
       setDescription('');
       setTimeout(() => setShowSuccess(false), 3000);
-    }, 1500);
+    } catch (err) {
+      console.error("Failed to submit report:", err);
+      alert("Gagal mengirim laporan. Coba lagi.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleDetectLocation = () => {
@@ -47,15 +60,23 @@ const Lapor = () => {
     }, 1500);
   };
 
-  const handleFileSelect = (e) => {
+  const handleFileSelect = async (e) => {
     const files = Array.from(e.target.files);
     if (photos.length + files.length > 3) {
       alert("Maksimal hanya 3 foto yang diperbolehkan.");
       return;
     }
     
-    const newPhotos = files.map(file => URL.createObjectURL(file));
-    setPhotos(prev => [...prev, ...newPhotos]);
+    const filePromises = files.map(file => {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result);
+        reader.readAsDataURL(file);
+      });
+    });
+    
+    const base64Photos = await Promise.all(filePromises);
+    setPhotos(prev => [...prev, ...base64Photos]);
   };
 
   const removePhoto = (indexToRemove) => {
